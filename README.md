@@ -71,17 +71,20 @@ OptiPixel/
 │   └── vite.config.js
 │
 └── server/                      # Node.js Express Backend
-    ├── config/                  # Database & environment configurations
-    ├── controllers/             # Batch, duplicate, compress & video controllers
-    ├── middleware/              # Error handling & logging middleware
-    ├── models/                  # Mongoose models (OptimizationLog, DeletionLog, FileCache)
-    ├── routes/                  # Express REST routes
-    ├── services/                # Business logic
-    │   ├── duplicate/           # Clustering, perceptual hashing & keyframe services
-    │   ├── folderBatch/         # Scheduler, worker, state, video & image processors
-    │   ├── compressionService.js# Sharp libvips image engine
-    │   └── historyService.js    # Batch history records & disk path audit persistence
-    └── index.js                 # HTTP & Socket.io server entry point
+    └── src/
+        ├── config/              # Database & environment configurations
+        ├── controllers/         # Batch, duplicate, compress & video controllers
+        ├── middleware/          # Error handling & logging middleware
+        ├── models/              # Mongoose models (OptimizationLog, DeletionLog, FileCache)
+        ├── routes/              # Express REST routes
+        ├── services/            # Business logic
+        │   ├── duplicate/       # Clustering, perceptual hashing & keyframe services
+        │   ├── folderBatch/     # Scheduler, worker, state, video & image processors
+        │   ├── compressionService.js# Sharp libvips image engine
+        │   └── historyService.js    # Batch history records & disk path audit persistence
+        ├── workers/             # Worker threads for heavy processing tasks
+        ├── app.js               # Express app configuration & routes
+        └── server.js            # HTTP & Socket.io server entry point
 ```
 
 - **Frontend:** React 18, Vite, Tailwind CSS, Lucide Icons, Socket.io-client.
