@@ -2,12 +2,12 @@
   "name": "optipixel-server",
   "version": "1.0.0",
   "description": "High-Performance Image & Video Optimization Engine",
-  "main": "src/index.js",
+  "main": "server.js",
   "type": "module",
   "scripts": {
-    "start": "node src/index.js",
-    "dev": "node src/index.js",
-    "watch": "node --watch-path=src src/index.js"
+    "start": "node server.js",
+    "dev": "node server.js",
+    "watch": "node --watch-path=src server.js"
   },
   "dependencies": {
     "archiver": "^7.0.1",
