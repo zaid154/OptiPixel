@@ -1,6 +1,8 @@
 import fs from 'fs';
-import path from 'path';
 import { spawn } from 'child_process';
+import path from 'path';
+import { getHardwareCapabilities } from '../video/gpuDetector.js';
+import { getFfmpegPath, getFfprobePath, hasFfmpegBinary } from '../video/ffmpegBinary.js';
 
 export function inspectVideoFast(filePath, timeoutMs = 6000) {
   return new Promise((resolve) => {
@@ -9,13 +11,13 @@ export function inspectVideoFast(filePath, timeoutMs = 6000) {
     const timer = setTimeout(() => {
       if (!resolved) {
         resolved = true;
-        try { if (proc) proc.kill(); } catch (e) {}
+        try { if (proc) proc.kill(); } catch {}
         resolve({ canSmartCopy: false, reason: 'probe_timeout', width: 0, height: 0, bitrate: 0, fps: 0, duration: 0 });
       }
     }, timeoutMs);
 
     try {
-      proc = spawn('ffprobe', [
+      proc = spawn(getFfprobePath(), [
         '-v', 'error',
         '-select_streams', 'v:0',
         '-show_entries', 'stream=codec_name,width,height,bit_rate,r_frame_rate,avg_frame_rate',
@@ -57,13 +59,9 @@ export function inspectVideoFast(filePath, timeoutMs = 6000) {
           const canSmartCopy = isAlreadyLowBitrate || isOptimalHevc;
           const reason = isOptimalHevc ? 'already_optimal_hevc' : (isAlreadyLowBitrate ? 'already_low_bitrate' : 'standard');
 
-          resolve({
-            canSmartCopy,
-            reason,
-            codec, width, height, bitrate, duration, fps
-          });
-        } catch (e) {
-          resolve({ canSmartCopy: true, reason: 'probe_error', codec: '', width: 0, height: 0, bitrate: 0, fps: 0, duration: 0 });
+          resolve({ canSmartCopy, reason, codec, width, height, bitrate, duration, fps });
+        } catch {
+          resolve({ canSmartCopy: false, reason: 'probe_error', codec: '', width: 0, height: 0, bitrate: 0, fps: 0, duration: 0 });
         }
       });
 
@@ -71,13 +69,88 @@ export function inspectVideoFast(filePath, timeoutMs = 6000) {
         if (resolved) return;
         clearTimeout(timer);
         resolved = true;
-        resolve({ canSmartCopy: true, reason: 'probe_spawn_error', width: 0, height: 0, bitrate: 0, fps: 0, duration: 0 });
+        resolve({ canSmartCopy: false, reason: 'probe_spawn_error', codec: '', width: 0, height: 0, bitrate: 0, fps: 0, duration: 0 });
       });
-    } catch (err) {
+    } catch {
       if (!resolved) {
         clearTimeout(timer);
         resolved = true;
-        resolve({ canSmartCopy: true, reason: 'probe_exception', width: 0, height: 0, bitrate: 0, fps: 0, duration: 0 });
+        resolve({ canSmartCopy: false, reason: 'probe_exception', codec: '', width: 0, height: 0, bitrate: 0, fps: 0, duration: 0 });
+      }
+    }
+  });
+}
+
+function summarizeStderr(stderr) {
+  const lines = String(stderr || '')
+    .split(/\r\n|\n|\r/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .filter(
+      (l) =>
+        !/^(frame=|size=|Lsize=|video:|audio:|subtitle:|global headers:|muxing overhead:)/i.test(l) &&
+        !/\[aac @ .*?\]\s*(Qavg:|Tr:)/i.test(l)
+    );
+  const errorLines = lines.filter((l) =>
+    /(error|failed|invalid|unable|cannot|could not|denied|mismatch|not found|unsupported|mfx|qsv|d3d11|no such)/i.test(l) &&
+    l !== 'Conversion failed!'
+  );
+  const picked = errorLines.length > 0 ? errorLines.slice(-4) : lines.slice(-4);
+  return picked.join(' | ');
+}
+
+function isCorruptInputStream(stderr) {
+  const text = String(stderr || '');
+  if (/moov atom not found/i.test(text)) return true;
+  const corruptMatches = text.match(/(Invalid NAL unit size|Error splitting the input into NAL units|Error submitting packet to decoder: Invalid data found)/gi);
+  return Boolean(corruptMatches && corruptMatches.length >= 3);
+}
+
+function runFfmpegEncode(args, durationSec, timeoutLimitMs, onProgress) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let stderr = '';
+    let proc = null;
+
+    const timer = setTimeout(() => {
+      if (!settled) {
+        try { proc?.kill(); } catch {}
+      }
+    }, timeoutLimitMs);
+
+    try {
+      proc = spawn(getFfmpegPath(), args);
+      proc.stderr.on('data', (d) => {
+        const str = d.toString();
+        stderr += str;
+        if (onProgress && durationSec > 0) {
+          const match = str.match(/time=(\d+):(\d+):(\d+\.\d+)/);
+          if (match) {
+            const curSec = parseInt(match[1], 10) * 3600 + parseInt(match[2], 10) * 60 + parseFloat(match[3]);
+            const pct = Math.min(99, Math.max(1, Math.round((curSec / durationSec) * 100)));
+            onProgress(pct);
+          }
+        }
+      });
+
+      proc.on('close', (code) => {
+        if (settled) return;
+        clearTimeout(timer);
+        settled = true;
+        resolve({ ok: code === 0, code, stderr });
+      });
+
+      proc.on('error', (err) => {
+        if (settled) return;
+        clearTimeout(timer);
+        settled = true;
+        resolve({ ok: false, code: -1, stderr: err.message });
+      });
+    } catch (err) {
+      if (!settled) {
+        clearTimeout(timer);
+        settled = true;
+        resolve({ ok: false, code: -1, stderr: err.message });
       }
     }
   });
@@ -85,157 +158,183 @@ export function inspectVideoFast(filePath, timeoutMs = 6000) {
 
 export async function processVideo(srcPath, destPath, settings, probeData = null, onProgress = null) {
   const origStat = await fs.promises.stat(srcPath);
+  const caps = await getHardwareCapabilities();
+  if (!hasFfmpegBinary() || caps.ffmpegAvailable === false) {
+    await fs.promises.unlink(destPath).catch(() => {});
+    await fs.promises.copyFile(srcPath, destPath);
+    return {
+      size: origStat.size,
+      action: 'preserved_original',
+      encoderUsed: 'FFmpeg Missing (Original Kept)',
+      engineType: 'fallback_copy',
+      lastError: caps.reason || 'ffmpeg binary not installed',
+      crf: settings.videoCrf || 23
+    };
+  }
+  const tempOut = `${destPath}.tmp_${Date.now()}.mp4`;
 
-  return new Promise((resolve, reject) => {
-    const tempOut = `${destPath}.tmp_${Date.now()}.mp4`;
+  let crf = 20;
+  if (settings.videoPreset === 'quality') crf = 18;
+  if (settings.videoPreset === 'speed') crf = 24;
+  if (settings.videoCrf) crf = parseInt(settings.videoCrf, 10) || crf;
 
-    let crf = 20;
-    if (settings.videoPreset === 'quality') crf = 18;
-    if (settings.videoPreset === 'speed') crf = 24;
-    if (settings.videoCrf) crf = parseInt(settings.videoCrf, 10) || crf;
+  const isHighQuality = crf <= 20;
+  const qsvPreset = isHighQuality ? 'medium' : (settings.videoPreset === 'speed' ? 'veryfast' : 'fast');
+  const softPreset = isHighQuality ? 'fast' : (settings.videoPreset === 'speed' ? 'veryfast' : 'faster');
 
-    const isHighQuality = crf <= 20;
-    const qsvPreset = isHighQuality ? 'medium' : (settings.videoPreset === 'speed' ? 'veryfast' : 'fast');
-    const softPreset = isHighQuality ? 'fast' : (settings.videoPreset === 'speed' ? 'veryfast' : 'faster');
-    const isHevc = settings.videoCodec === 'hevc' || settings.videoCodec === 'h265' || probeData?.codec === 'hevc';
-    const qsvEncoder = isHevc ? 'hevc_qsv' : 'h264_qsv';
-    const softEncoder = isHevc ? 'libx265' : 'libx264';
+  const wantsHevc = settings.videoCodec === 'hevc' || settings.videoCodec === 'h265' || probeData?.codec === 'hevc';
+  const useHevcQsv = wantsHevc && caps.hevcQsv;
+  const canUseQsv = useHevcQsv || caps.h264Qsv;
+  const qsvEncoder = useHevcQsv ? 'hevc_qsv' : 'h264_qsv';
+  const softEncoder = wantsHevc ? 'libx265' : 'libx264';
 
-    // Tier 1: Full GPU Hardware Pipeline (QSV Hardware Decode + QSV Hardware Encode, Zero PCIe copy)
-    const qsvFullHwArgs = [
-      '-y',
-      '-hwaccel', 'qsv',
-      '-hwaccel_output_format', 'qsv',
-      '-i', srcPath,
-      '-c:v', qsvEncoder,
-      '-global_quality', String(crf),
-      '-preset', qsvPreset,
-      '-c:a', 'copy',
-      '-movflags', '+faststart',
-      tempOut
-    ];
+  const evenScaleFilter = 'pad=ceil(iw/2)*2:ceil(ih/2)*2,format=nv12';
+  const lookAheadArgs = (!useHevcQsv && caps.lookAheadSupported && settings.videoPreset === 'quality')
+    ? ['-look_ahead', '1', '-look_ahead_depth', '15']
+    : [];
+  const profileArgs = useHevcQsv ? [] : ['-profile:v', 'high'];
 
-    // Tier 2: Hybrid QSV (Software decode + QSV Hardware Encode with lookahead)
-    const qsvHybridArgs = [
+  const tiers = [];
+
+  if (canUseQsv) {
+    // Tier 1: Full GPU Hardware Pipeline (QSV hardware decode + QSV hardware encode)
+    tiers.push({
+      id: 'qsv_full',
+      label: `Intel QSV Hardware (${qsvEncoder})`,
+      args: [
+        '-y',
+        '-hwaccel', 'qsv',
+        '-hwaccel_output_format', 'qsv',
+        '-i', srcPath,
+        '-c:v', qsvEncoder,
+        '-global_quality', String(crf),
+        '-preset', qsvPreset,
+        '-c:a', 'copy',
+        '-movflags', '+faststart',
+        tempOut
+      ]
+    });
+
+    // Tier 2: Hybrid QSV (CPU decode -> even dimensions + NV12 -> QSV GPU encode)
+    tiers.push({
+      id: 'qsv_hybrid',
+      label: `Intel QSV GPU Encode (${qsvEncoder})`,
+      args: [
+        '-y',
+        ...caps.deviceInitArgs,
+        '-i', srcPath,
+        '-vf', evenScaleFilter,
+        '-c:v', qsvEncoder,
+        '-global_quality', String(crf),
+        '-preset', qsvPreset,
+        ...profileArgs,
+        ...lookAheadArgs,
+        '-c:a', 'copy',
+        '-movflags', '+faststart',
+        tempOut
+      ]
+    });
+
+    // Tier 3: Hybrid QSV with AAC audio transcode when audio copy fails
+    tiers.push({
+      id: 'qsv_hybrid',
+      label: `Intel QSV GPU Encode (${qsvEncoder} + AAC)`,
+      args: [
+        '-y',
+        ...caps.deviceInitArgs,
+        '-i', srcPath,
+        '-vf', evenScaleFilter,
+        '-c:v', qsvEncoder,
+        '-global_quality', String(crf),
+        '-preset', qsvPreset,
+        ...profileArgs,
+        '-c:a', 'aac', '-b:a', '192k',
+        '-movflags', '+faststart',
+        tempOut
+      ]
+    });
+  }
+
+  // CPU Software fallback with explicit 2-thread cap so system stays responsive
+  tiers.push({
+    id: 'cpu_software',
+    label: `CPU Software (${softEncoder})`,
+    args: [
       '-y', '-i', srcPath,
-      '-c:v', qsvEncoder,
-      '-global_quality', String(crf),
-      '-preset', qsvPreset,
-      ...(isHevc ? [] : ['-profile:v', 'high', '-look_ahead', '1', '-look_ahead_depth', '40']),
-      '-c:a', 'copy',
-      '-movflags', '+faststart',
-      tempOut
-    ];
-
-    // Tier 3: QSV with audio transcoding to AAC if audio copy fails
-    const qsvAudioTranscodeArgs = [
-      '-y', '-i', srcPath,
-      '-c:v', qsvEncoder,
-      '-global_quality', String(crf),
-      '-preset', qsvPreset,
-      ...(isHevc ? [] : ['-profile:v', 'high']),
-      '-c:a', 'aac', '-b:a', '192k',
-      '-movflags', '+faststart',
-      tempOut
-    ];
-
-    // Tier 4: CPU software fallback with True CRF & 2-thread cap to guard system CPU/RAM
-    const softArgs = [
-      '-y', '-i', srcPath,
+      '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv420p',
       '-c:v', softEncoder,
       '-crf', String(crf),
       '-preset', softPreset,
-      ...(isHevc ? [] : ['-profile:v', 'high']),
+      ...(wantsHevc ? ['-tag:v', 'hvc1'] : ['-profile:v', 'high']),
       '-threads', '2',
       '-c:a', 'copy',
       '-movflags', '+faststart',
       tempOut
-    ];
-
-    const durationSec = probeData?.duration || 60;
-    const timeoutLimitMs = Math.max(240000, durationSec * 3000);
-
-    const runFfmpeg = (args, tier = 1) => {
-      let timer = setTimeout(() => {
-        try { proc.kill(); } catch (e) {}
-      }, timeoutLimitMs);
-
-      const proc = spawn('ffmpeg', args);
-      let stderr = '';
-
-      proc.stderr.on('data', (d) => {
-        const str = d.toString();
-        stderr += str;
-        if (onProgress && probeData?.duration > 0) {
-          const match = str.match(/time=(\d+):(\d+):(\d+\.\d+)/);
-          if (match) {
-            const curSec = parseInt(match[1], 10) * 3600 + parseInt(match[2], 10) * 60 + parseFloat(match[3]);
-            const pct = Math.min(99, Math.max(1, Math.round((curSec / probeData.duration) * 100)));
-            onProgress(pct);
-          }
-        }
-      });
-
-      proc.on('close', async (code) => {
-        clearTimeout(timer);
-        if (code === 0 && fs.existsSync(tempOut)) {
-          try {
-            const outStat = await fs.promises.stat(tempOut);
-            if (outStat.size >= origStat.size) {
-              if (fs.existsSync(tempOut)) await fs.promises.unlink(tempOut).catch(() => {});
-              if (fs.existsSync(destPath)) await fs.promises.unlink(destPath).catch(() => {});
-              await fs.promises.copyFile(srcPath, destPath);
-              resolve({
-                size: origStat.size,
-                action: 'preserved_original',
-                encoderUsed: tier === 4 ? 'libx264 Software' : (tier === 1 ? 'Full GPU (Intel Iris Xe QSV)' : 'Hardware Accelerated (QSV)'),
-                crf
-              });
-            } else {
-              if (fs.existsSync(destPath)) await fs.promises.unlink(destPath).catch(() => {});
-              await fs.promises.rename(tempOut, destPath);
-              resolve({
-                size: outStat.size,
-                action: 'compressed',
-                encoderUsed: tier === 4 ? 'libx264 Software' : (tier === 1 ? 'Full GPU (Intel Iris Xe QSV)' : 'Hardware Accelerated (QSV)'),
-                crf
-              });
-            }
-          } catch (err) {
-            reject(err);
-          }
-        } else {
-          if (fs.existsSync(tempOut)) await fs.promises.unlink(tempOut).catch(() => {});
-          if (tier === 1) runFfmpeg(qsvHybridArgs, 2);
-          else if (tier === 2) runFfmpeg(qsvAudioTranscodeArgs, 3);
-          else if (tier === 3) runFfmpeg(softArgs, 4);
-          else {
-            // Safe Fallback: Copy pristine original if all tiers fail so batch finishes smoothly
-            try {
-              if (fs.existsSync(destPath)) await fs.promises.unlink(destPath).catch(() => {});
-              await fs.promises.copyFile(srcPath, destPath);
-              resolve({
-                size: origStat.size,
-                action: 'preserved_original',
-                encoderUsed: 'Safe Fallback (Pristine Original Kept)',
-                crf
-              });
-            } catch (fallbackErr) {
-              reject(new Error(`FFmpeg encoding failed: ${stderr.slice(-200)}`));
-            }
-          }
-        }
-      });
-
-      proc.on('error', (err) => {
-        clearTimeout(timer);
-        if (tier === 1) runFfmpeg(qsvHybridArgs, 2);
-        else if (tier === 2) runFfmpeg(qsvAudioTranscodeArgs, 3);
-        else if (tier === 3) runFfmpeg(softArgs, 4);
-        else reject(err);
-      });
-    };
-
-    runFfmpeg(qsvFullHwArgs, 1);
+    ]
   });
+
+  const durationSec = probeData?.duration || 60;
+  const timeoutLimitMs = Math.max(240000, durationSec * 3000);
+  const fileName = path.basename(srcPath);
+  let lastFailure = '';
+
+  for (const tier of tiers) {
+    const res = await runFfmpegEncode(tier.args, durationSec, timeoutLimitMs, onProgress);
+
+    if (res.ok && fs.existsSync(tempOut)) {
+      const outStat = await fs.promises.stat(tempOut);
+      if (outStat.size >= origStat.size) {
+        await fs.promises.unlink(tempOut).catch(() => {});
+        await fs.promises.unlink(destPath).catch(() => {});
+        await fs.promises.copyFile(srcPath, destPath);
+        return {
+          size: origStat.size,
+          action: 'preserved_original',
+          encoderUsed: `${tier.label} (Original Smaller)`,
+          engineType: tier.id,
+          crf
+        };
+      }
+
+      await fs.promises.unlink(destPath).catch(() => {});
+      await fs.promises.rename(tempOut, destPath);
+      return {
+        size: outStat.size,
+        action: 'compressed',
+        encoderUsed: tier.label,
+        engineType: tier.id,
+        crf
+      };
+    }
+
+    await fs.promises.unlink(tempOut).catch(() => {});
+    lastFailure = summarizeStderr(res.stderr) || `exit code ${res.code}`;
+    console.warn(`[FolderVideoProcessor] Tier "${tier.label}" failed for "${fileName}": ${lastFailure}`);
+
+    if (isCorruptInputStream(res.stderr)) {
+      console.warn(`[FolderVideoProcessor] Corrupt source stream detected in "${fileName}". Skipping fallback encodes and keeping untouched original.`);
+      await fs.promises.unlink(destPath).catch(() => {});
+      await fs.promises.copyFile(srcPath, destPath);
+      return {
+        size: origStat.size,
+        action: 'preserved_original',
+        encoderUsed: 'Corrupt Input (Original Kept)',
+        engineType: 'fallback_copy',
+        lastError: lastFailure,
+        crf
+      };
+    }
+  }
+
+  // Final safe fallback: preserve pristine original instead of failing batch
+  await fs.promises.unlink(destPath).catch(() => {});
+  await fs.promises.copyFile(srcPath, destPath);
+  return {
+    size: origStat.size,
+    action: 'preserved_original',
+    encoderUsed: 'Safe Fallback (Original Kept)',
+    engineType: 'fallback_copy',
+    lastError: lastFailure,
+    crf
+  };
 }

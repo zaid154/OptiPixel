@@ -13,6 +13,15 @@ const OUTPUTS_DIR = path.join(__dirname, '../../temp/outputs');
 fs.mkdirSync(OUTPUTS_DIR, { recursive: true });
 
 export class VideoController {
+  static async getCapabilities(req, res) {
+    try {
+      const capabilities = await VideoCompressionService.getHardwareCapabilities();
+      res.json({ success: true, capabilities });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
   static async uploadVideo(req, res) {
     try {
       if (!req.file) return res.status(400).json({ error: 'No video file uploaded' });
@@ -72,13 +81,16 @@ export class VideoController {
     const outputFilename = `optipixel_${jobId}${ext}`;
     const outputPath = path.join(OUTPUTS_DIR, outputFilename);
 
-    JobStore.update(jobId, { status: 'processing', progress: 1, outputPath });
+    JobStore.update(jobId, { status: 'processing', progress: 1, outputPath, encoderUsed: null, engineType: null });
 
     VideoCompressionService.compressVideo({
       inputPath: job.inputPath,
       outputPath,
       options,
       metadata: job.metadata,
+      onEngineSelected: ({ encoderUsed, engineType }) => {
+        JobStore.update(jobId, { encoderUsed, engineType });
+      },
       onProgress: (prog) => {
         JobStore.update(jobId, {
           progress: prog.percent,
@@ -145,6 +157,8 @@ export class VideoController {
         fps: job.fps || 0,
         speed: job.speed || '1x',
         timeRemainingSec: job.timeRemainingSec || 0,
+        encoderUsed: job.encoderUsed || job.result?.encoderUsed || null,
+        engineType: job.engineType || job.result?.engineType || null,
         result: job.result,
         error: job.error
       })}\n\n`);
@@ -166,6 +180,8 @@ export class VideoController {
       jobId: job.id,
       status: job.status,
       progress: job.progress,
+      encoderUsed: job.encoderUsed || job.result?.encoderUsed || null,
+      engineType: job.engineType || job.result?.engineType || null,
       result: job.result,
       error: job.error
     });

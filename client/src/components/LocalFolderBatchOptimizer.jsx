@@ -29,6 +29,7 @@ export default function LocalFolderBatchOptimizer() {
   const [isRetrying, setIsRetrying] = useState(false);
   const [isCopyingFallback, setIsCopyingFallback] = useState(false);
   const [fallbackSuccessMsg, setFallbackSuccessMsg] = useState('');
+  const [gpuCapabilities, setGpuCapabilities] = useState(null);
   const eventSourceRef = useRef(null);
   const pollingIntervalRef = useRef(null);
   const hasSavedToHistoryRef = useRef(false);
@@ -157,6 +158,13 @@ export default function LocalFolderBatchOptimizer() {
   };
 
   useEffect(() => {
+    fetch('/api/batch-folder/capabilities')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.capabilities) setGpuCapabilities(d.capabilities);
+      })
+      .catch(() => {});
+
     fetch('/api/batch-folder/active')
       .then((r) => r.json())
       .then((d) => {
@@ -377,6 +385,7 @@ export default function LocalFolderBatchOptimizer() {
           setMinImageSizeKB={cfg.setMinImageSizeKB} minVideoSizeMB={cfg.minVideoSizeMB} copyNonMedia={cfg.copyNonMedia}
           setCopyNonMedia={cfg.setCopyNonMedia} skipExisting={cfg.skipExisting} setSkipExisting={cfg.setSkipExisting} batchError={batchError}
           optimizePdf={cfg.optimizePdf} setOptimizePdf={cfg.setOptimizePdf}
+          gpuCapabilities={gpuCapabilities}
           onBack={() => setStep(1)} onStart={handleStartBatch}
         />
       )}
@@ -387,6 +396,7 @@ export default function LocalFolderBatchOptimizer() {
           destPath={destPath}
           videoMode={cfg.videoMode}
           settings={batchProgress.settings || cfg.getSettingsPayload()}
+          gpuCapabilities={gpuCapabilities}
           onPause={handlePauseBatch}
           onResume={handleResumeBatch}
           onCancel={handleCancelBatch}

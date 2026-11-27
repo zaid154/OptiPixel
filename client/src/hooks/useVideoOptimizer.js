@@ -23,6 +23,7 @@ export function useVideoOptimizer({ showToast, onHistoryUpdated }) {
   const [videoSpeed, setVideoSpeed] = useState('1x');
   const [videoTimeRemaining, setVideoTimeRemaining] = useState(0);
   const [videoResult, setVideoResult] = useState(null);
+  const [videoEncoderUsed, setVideoEncoderUsed] = useState(null);
   const [videoTheaterMode, setVideoTheaterMode] = useState(false);
 
   const lastProcessedVideoSettings = useRef('');
@@ -87,6 +88,7 @@ export function useVideoOptimizer({ showToast, onHistoryUpdated }) {
     setVideoProcessing(true);
     setVideoProgress(1);
     setVideoResult(null);
+    setVideoEncoderUsed(null);
 
     const currentSettingsKey = `${activeId}_${videoMode}_${videoPreset}_${videoTargetMB}_${videoCrf}_${videoCodec}_${videoResolution}_${videoMute}`;
 
@@ -119,6 +121,7 @@ export function useVideoOptimizer({ showToast, onHistoryUpdated }) {
           setVideoFps(data.fps || 0);
           setVideoSpeed(data.speed || '1x');
           setVideoTimeRemaining(data.timeRemainingSec || 0);
+          if (data.encoderUsed) setVideoEncoderUsed(data.encoderUsed);
 
           if (data.status === 'completed') {
             eventSource.close();
@@ -164,6 +167,7 @@ export function useVideoOptimizer({ showToast, onHistoryUpdated }) {
           try {
             const check = await fetch(`/api/video/status/${activeId}`).then((r) => r.json());
             setVideoProgress(check.progress || 0);
+            if (check.encoderUsed) setVideoEncoderUsed(check.encoderUsed);
             if (check.status === 'completed') {
               clearInterval(pollInterval);
               setVideoProcessing(false);
@@ -233,6 +237,7 @@ export function useVideoOptimizer({ showToast, onHistoryUpdated }) {
     setVideoJobId(null);
     setVideoMetadata(null);
     setVideoResult(null);
+    setVideoEncoderUsed(null);
     setVideoProgress(0);
     setVideoProcessing(false);
 
@@ -263,6 +268,7 @@ export function useVideoOptimizer({ showToast, onHistoryUpdated }) {
     videoFps,
     videoSpeed,
     videoTimeRemaining,
+    videoEncoderUsed,
     videoTheaterMode, setVideoTheaterMode,
     handleVideoSelected,
     startVideoCompression,

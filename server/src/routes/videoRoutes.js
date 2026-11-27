@@ -38,6 +38,7 @@ const upload = multer({
 
 const router = express.Router();
 
+router.get('/capabilities', VideoController.getCapabilities);
 router.post('/upload', upload.single('video'), VideoController.uploadVideo);
 router.post('/compress/:jobId', VideoController.compressVideo);
 router.get('/progress/:jobId', VideoController.streamProgress);

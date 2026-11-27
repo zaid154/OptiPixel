@@ -1,7 +1,7 @@
 import React from 'react';
 import { Sliders, ShieldCheck, Zap, Image as ImageIcon, Film, FastForward, HardDrive, FileText, Maximize2 } from 'lucide-react';
 
-export default function BatchSettingsStrip({ settings = {} }) {
+export default function BatchSettingsStrip({ settings = {}, stats = null, gpuCapabilities = null }) {
   const isWebp = settings.imageFormat === 'webp';
   const imgQuality = settings.imageQuality || 90;
 
@@ -13,6 +13,15 @@ export default function BatchSettingsStrip({ settings = {} }) {
 
   const videoCrf = settings.videoCrf || (settings.videoPreset === 'quality' ? 19 : settings.videoPreset === 'speed' ? 28 : 23);
   const minKb = settings.minImageSizeKB || 500;
+  const caps = stats?.gpuCapabilities || gpuCapabilities;
+  const videoEngineTag =
+    caps?.ffmpegAvailable === false
+      ? 'No FFmpeg'
+      : stats?.activeVideoEngineType === 'cpu_software'
+      ? 'CPU'
+      : caps
+      ? (caps.qsvAvailable ? 'QSV' : 'CPU')
+      : 'Auto';
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 py-1.5 px-3 rounded-xl bg-slate-50 border border-slate-200/90 text-xs text-slate-700 shadow-2xs">
@@ -42,7 +51,9 @@ export default function BatchSettingsStrip({ settings = {} }) {
           {settings.videoMode === 'copy_all' ? 'Original Copy' : `${videoLabel} (CRF ${videoCrf})`}
         </strong>
         {settings.videoMode !== 'copy_all' && (
-          <span className="text-slate-400 font-mono text-[9px]">QSV</span>
+          <span className={`font-mono text-[9px] font-bold ${videoEngineTag === 'QSV' ? 'text-emerald-600' : 'text-amber-600'}`}>
+            {videoEngineTag}
+          </span>
         )}
       </div>
 

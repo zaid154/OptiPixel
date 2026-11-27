@@ -3,10 +3,21 @@ import path from 'path';
 import sharp from 'sharp';
 import os from 'os';
 
-sharp.cache({ memory: 256, files: 50, items: 200 });
+const DEFAULT_CACHE_MB = os.totalmem() / (1024 ** 3) <= 9 ? 96 : 160;
+sharp.cache({ memory: DEFAULT_CACHE_MB, files: 20, items: 100 });
 try {
-  sharp.concurrency(Math.max(2, os.cpus().length || 4));
+  sharp.concurrency(2);
 } catch (e) {}
+
+/**
+ * Tune libvips concurrency and cache size to match active batch workers and RAM.
+ */
+export function configureSharpForBatch({ sharpConcurrency = 2, cacheMemoryMB = DEFAULT_CACHE_MB } = {}) {
+  try {
+    sharp.cache({ memory: cacheMemoryMB, files: 20, items: 100 });
+    sharp.concurrency(Math.max(1, sharpConcurrency));
+  } catch (e) {}
+}
 
 export async function processImage(srcPath, destPath, settings = {}) {
   let tempDest = null;

@@ -24,6 +24,7 @@ export default function VideoOptimizerPage({ videoOptimizer, showToast }) {
     videoFps,
     videoSpeed,
     videoTimeRemaining,
+    videoEncoderUsed,
     videoTheaterMode, setVideoTheaterMode,
     handleVideoSelected,
     startVideoCompression,
@@ -91,6 +92,7 @@ export default function VideoOptimizerPage({ videoOptimizer, showToast }) {
               percentageSaved={videoResult?.percentageSaved}
               hasResult={!!videoResult}
               jobId={videoJobId}
+              encoderUsed={videoEncoderUsed || videoResult?.encoderUsed}
               verification={videoResult?.verification}
             />
           </div>

@@ -58,6 +58,11 @@ export default function DrilldownFilesTable({ paginatedFiles, formatBytes, sourc
                     Copied
                   </span>
                 )}
+                {f.encoderUsed && (
+                  <div className="text-[10px] text-zinc-400 mt-0.5 font-mono truncate max-w-[170px]" title={f.encoderUsed}>
+                    {f.encoderUsed}
+                  </div>
+                )}
               </td>
               <td className="py-2 px-3 text-right text-zinc-400">{formatBytes(orig)}</td>
               <td className="py-2 px-3 text-right text-zinc-200 font-semibold">{formatBytes(comp)}</td>

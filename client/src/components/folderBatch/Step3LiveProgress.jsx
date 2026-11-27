@@ -13,6 +13,7 @@ export default function Step3LiveProgress({
   destPath,
   videoMode,
   settings,
+  gpuCapabilities = null,
   onPause,
   onResume,
   onCancel,
@@ -24,6 +25,12 @@ export default function Step3LiveProgress({
   const isPaused = batchProgress.status === 'paused';
   const stats = batchProgress.stats || {};
   const activeSettings = settings || batchProgress.settings || {};
+  const caps = stats.gpuCapabilities || gpuCapabilities;
+  const videoEngines = stats.videoEngines || { qsvFull: 0, qsvHybrid: 0, cpuFallback: 0, smartCopy: 0 };
+  const qsvVideoCount = (videoEngines.qsvFull || 0) + (videoEngines.qsvHybrid || 0);
+  const cpuVideoCount = videoEngines.cpuFallback || 0;
+  const smartCopyCount = videoEngines.smartCopy || 0;
+
   const bytesSaved = stats.bytesSaved || 0;
   const originalBytes = stats.originalBytesProcessed || 0;
   const savedMB = stats.savedMB ?? Math.round(bytesSaved / (1024 * 1024));
@@ -33,15 +40,26 @@ export default function Step3LiveProgress({
   const sourceDir = batchProgress.sourceDir || sourcePath || '';
   const destDir = batchProgress.destDir || destPath || '';
 
-  const rawPath = stats.currentFile || '';
+  const totalPhotos = stats.totalImages || (batchProgress.files ? batchProgress.files.filter((f) => f.type === 'image').length : 0);
+  const totalVideos = stats.totalVideos || (batchProgress.files ? batchProgress.files.filter((f) => f.type === 'video').length : 0);
+  const totalDocs = (stats.totalFiles && totalPhotos && totalVideos)
+    ? Math.max(0, stats.totalFiles - totalPhotos - totalVideos)
+    : (stats.totalOthers || (batchProgress.files ? batchProgress.files.filter((f) => f.type !== 'image' && f.type !== 'video').length : 0));
+
+  const videosRemaining = totalVideos === 0 || (stats.videosDone || 0) < totalVideos;
+  const rawPath = stats.activeVideoFile || stats.activePhotoFile || stats.currentFile || '';
   const normalized = rawPath.replace(/\\/g, '/');
   const lastSlash = normalized.lastIndexOf('/');
   const subfolder = lastSlash >= 0 ? normalized.substring(0, lastSlash) : 'Root Directory';
   const filename = lastSlash >= 0 ? normalized.substring(lastSlash + 1) : normalized || 'Preparing files...';
   const ext = (filename.includes('.') ? filename.split('.').pop() : '').toUpperCase();
 
-  const isVideo = stats.currentType === 'video';
-  const isImage = stats.currentType === 'image';
+  const isVideo = Boolean(stats.activeVideoFile) || (!stats.activePhotoFile && stats.currentType === 'video' && videosRemaining);
+  const isImage = !stats.activeVideoFile && (Boolean(stats.activePhotoFile) || stats.currentType === 'image');
+  const activeEngineType = stats.activeVideoEngineType;
+  const activeEngineLabel = stats.activeVideoEngine;
+  const isCpuVideoFallback = activeEngineType === 'cpu_software' || (!activeEngineType && caps && caps.ffmpegAvailable !== false && !caps.qsvAvailable);
+  const isSmartCopyVideo = activeEngineType === 'smart_copy' || activeEngineType === 'fallback_copy' || caps?.ffmpegAvailable === false;
 
   const isCompleted = batchProgress.status === 'completed';
   const isFinalizingLastVideos = !isCompleted && ((stats.processed || 0) >= (stats.totalFiles || 0) || (stats.percent || 0) >= 99);
@@ -52,14 +70,8 @@ export default function Step3LiveProgress({
   const displayETA = isCompleted
     ? 'Completed'
     : isFinalizingLastVideos || stats.remainingFormatted === '0s'
-    ? 'Finalizing in GPU...'
+    ? (isVideo && isCpuVideoFallback ? 'Finalizing CPU video...' : 'Finalizing active streams...')
     : stats.remainingFormatted || '--:--';
-
-  const totalPhotos = stats.totalImages || (batchProgress.files ? batchProgress.files.filter((f) => f.type === 'image').length : 0);
-  const totalVideos = stats.totalVideos || (batchProgress.files ? batchProgress.files.filter((f) => f.type === 'video').length : 0);
-  const totalDocs = (stats.totalFiles && totalPhotos && totalVideos)
-    ? Math.max(0, stats.totalFiles - totalPhotos - totalVideos)
-    : (stats.totalOthers || (batchProgress.files ? batchProgress.files.filter((f) => f.type !== 'image' && f.type !== 'video').length : 0));
 
   return (
     <div className="w-full space-y-3 text-slate-800">
@@ -109,7 +121,7 @@ export default function Step3LiveProgress({
         </div>
 
         {/* Selected Settings Summary Strip */}
-        <BatchSettingsStrip settings={activeSettings} />
+        <BatchSettingsStrip settings={activeSettings} stats={stats} gpuCapabilities={caps} />
 
         {/* Active Folder & File Workstream (Warm & Tech Card) */}
         <div className="bg-gradient-to-r from-amber-50/40 via-slate-50 to-blue-50/30 rounded-xl p-3 border border-slate-200/90 space-y-2">
@@ -169,6 +181,10 @@ export default function Step3LiveProgress({
               <div className={`flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-md shrink-0 border ${
                 isPaused
                   ? 'bg-slate-100 text-slate-700 border-slate-200'
+                  : isVideo && isSmartCopyVideo
+                  ? 'bg-sky-50 text-sky-800 border-sky-200'
+                  : isVideo && isCpuVideoFallback
+                  ? 'bg-rose-50 text-rose-800 border-rose-200'
                   : isVideo
                   ? 'bg-amber-50 text-amber-800 border-amber-200'
                   : 'bg-emerald-50 text-emerald-800 border-emerald-200'
@@ -178,20 +194,57 @@ export default function Step3LiveProgress({
                     <Pause className="w-3.5 h-3.5 text-amber-600" />
                     <span>Engine Paused / In Standby</span>
                   </>
+                ) : isVideo && isSmartCopyVideo ? (
+                  <>
+                    <ShieldCheck className="w-3.5 h-3.5 text-sky-600" />
+                    <span>
+                      {activeEngineLabel || (caps?.ffmpegAvailable === false ? 'FFmpeg Missing (Original Kept)' : 'Smart Copy / Guard Preserved')}
+                    </span>
+                  </>
+                ) : isVideo && isCpuVideoFallback ? (
+                  <>
+                    <Cpu className="w-3.5 h-3.5 text-rose-600" />
+                    <span>{activeEngineLabel || 'CPU Software Fallback (libx264)'}</span>
+                  </>
                 ) : isVideo ? (
                   <>
                     <Zap className="w-3.5 h-3.5 text-amber-600 animate-pulse" />
-                    <span>Intel QSV Video Fast Engine Active</span>
+                    <span>{activeEngineLabel || (caps?.qsvAvailable ? 'Intel QSV GPU Active' : 'Initializing Video Engine...')}</span>
                   </>
                 ) : (
                   <>
                     <Cpu className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Multi-Core NVMe Image Acceleration Active</span>
+                    <span>Multi-Core Image Engine Active</span>
                   </>
                 )}
               </div>
             </div>
           </div>
+
+          {(totalVideos > 0 || stats.activePhotoFile) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] px-1 text-slate-600">
+              <div className="truncate max-w-xl font-mono text-[11px]">
+                {stats.activePhotoFile && (
+                  <span>
+                    <strong className="font-sans text-slate-500">Photo worker:</strong> {stats.activePhotoFile.split(/[\\/]/).pop()}
+                  </span>
+                )}
+              </div>
+              {totalVideos > 0 && (
+                <div className="flex items-center gap-2 font-mono text-[10px]">
+                  <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">
+                    QSV GPU: {qsvVideoCount}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-800 font-semibold">
+                    CPU Fallback: {cpuVideoCount}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 font-semibold">
+                    Smart Copy/Guard: {smartCopyCount}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Compact User-Friendly Pause Bar */}
           {isPaused && (
@@ -230,7 +283,11 @@ export default function Step3LiveProgress({
             <div className="flex items-baseline gap-2">
               <span className="text-2xl font-black font-mono text-slate-900">{displayPercent}%</span>
               <span className="text-xs font-medium text-slate-500">
-                {isCompleted ? 'completed' : isFinalizingLastVideos ? 'Finalizing in GPU...' : 'completed'}
+                {isCompleted
+                  ? 'completed'
+                  : isFinalizingLastVideos
+                  ? (isCpuVideoFallback ? 'Finalizing CPU video...' : 'Finalizing active streams...')
+                  : 'completed'}
               </span>
             </div>
             <div className="flex items-center gap-1.5 font-mono text-xs">

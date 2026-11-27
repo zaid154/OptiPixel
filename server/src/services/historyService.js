@@ -74,7 +74,9 @@ export class HistoryService {
         compressedSize: comp,
         bytesSaved: saved,
         savedPercent: pct,
-        type: f.type || 'media'
+        type: f.type || 'media',
+        encoderUsed: f.encoderUsed || null,
+        engineType: f.engineType || null
       };
     });
 
@@ -103,7 +105,8 @@ export class HistoryService {
         originalBytes: batchData.stats?.originalBytes || 0,
         compressedBytes: batchData.stats?.compressedBytes || 0,
         savedBytes: (batchData.stats?.originalBytes || 0) - (batchData.stats?.compressedBytes || 0),
-        savedPercent: batchData.stats?.savedPercent || 0
+        savedPercent: batchData.stats?.savedPercent || 0,
+        videoEngines: batchData.stats?.videoEngines || null
       },
       folderBreakdown: folderBreakdown.slice(0, 50),
       files: normalizedFiles.slice(0, 200)
@@ -195,11 +198,12 @@ export class HistoryService {
     if (!batch) throw new Error('Batch not found');
     const files = await this.getBatchFiles(batchId);
 
-    const headers = ['Folder', 'RelativePath', 'Status', 'OriginalBytes', 'CompressedBytes', 'SavedBytes', 'SavedPercent'];
+    const headers = ['Folder', 'RelativePath', 'Status', 'Engine', 'OriginalBytes', 'CompressedBytes', 'SavedBytes', 'SavedPercent'];
     const rows = files.map((f) => [
       `"${f.folder || path.dirname(f.relativePath || '')}"`,
       `"${f.relativePath || f.path || ''}"`,
       f.status || 'optimized',
+      `"${f.encoderUsed || ''}"`,
       f.originalSize || 0,
       f.compressedSize || 0,
       f.bytesSaved || 0,

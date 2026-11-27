@@ -3,6 +3,7 @@ import { FolderBatchController } from '../controllers/folderBatchController.js';
 
 const router = express.Router();
 
+router.get('/capabilities', FolderBatchController.getCapabilities);
 router.get('/browse', FolderBatchController.browseDirectory);
 router.get('/check-dest', FolderBatchController.checkDestination);
 router.post('/scan', FolderBatchController.scanDirectory);

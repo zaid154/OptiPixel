@@ -38,6 +38,8 @@ export async function retryFailedBatch(batchId) {
         } else if (item.type === 'video') {
           const vidRes = await processVideo(item.fullPath, targetDest, batch.settings);
           outputSize = vidRes.size;
+          item.encoderUsed = vidRes.encoderUsed || 'Video Encoder';
+          item.engineType = vidRes.engineType || 'cpu_software';
           batch.stats.videosDone++;
         } else {
           await fs.promises.copyFile(item.fullPath, targetDest);

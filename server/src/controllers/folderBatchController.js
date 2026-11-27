@@ -2,8 +2,18 @@ import fs from 'fs';
 import { exec } from 'child_process';
 import os from 'os';
 import { FolderBatchService, folderBatchEvents } from '../services/folderBatch/folderBatchService.js';
+import { getHardwareCapabilities } from '../services/video/gpuDetector.js';
 
 export class FolderBatchController {
+  static async getCapabilities(req, res) {
+    try {
+      const capabilities = await getHardwareCapabilities();
+      res.json({ success: true, capabilities });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
   static async browseDirectory(req, res) {
     try {
       const targetPath = req.query.path || '';

@@ -1,16 +1,18 @@
 import { spawn } from 'child_process';
 import fs from 'fs';
 import { detectHardwareEncoder } from './gpuDetector.js';
+import { getFfmpegPath, getFfprobePath } from './ffmpegBinary.js';
 
 export function getVideoMetadata(filePath) {
   return new Promise((resolve, reject) => {
     const args = ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', filePath];
-    const probe = spawn('ffprobe', args);
+    const probe = spawn(getFfprobePath(), args);
     let stdout = '';
     let stderr = '';
 
     probe.stdout.on('data', (data) => { stdout += data.toString(); });
     probe.stderr.on('data', (data) => { stderr += data.toString(); });
+    probe.on('error', (err) => reject(new Error(`ffprobe unavailable: ${err.message}`)));
 
     probe.on('close', (code) => {
       if (code !== 0) {
@@ -63,7 +65,7 @@ export function generateThumbnail(inputPath, outputPath) {
       '-vframes', '1', '-vf', "scale='min(720,iw)':-2",
       '-q:v', '3', outputPath
     ];
-    const proc = spawn('ffmpeg', args);
+    const proc = spawn(getFfmpegPath(), args);
     proc.on('close', (code) => {
       resolve(code === 0 && fs.existsSync(outputPath) ? outputPath : null);
     });
@@ -80,7 +82,7 @@ export async function createWebCompatibleOriginal(inputPath, outputPath) {
     } else {
       args.push('-c:v', 'libx264', '-crf', '18', '-preset', 'ultrafast', '-c:a', 'copy', outputPath);
     }
-    const proc = spawn('ffmpeg', args);
+    const proc = spawn(getFfmpegPath(), args);
     proc.on('close', (code) => {
       resolve(code === 0 && fs.existsSync(outputPath));
     });

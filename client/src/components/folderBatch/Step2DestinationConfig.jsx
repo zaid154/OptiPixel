@@ -30,6 +30,7 @@ export default function Step2DestinationConfig({
   batchError,
   optimizePdf,
   setOptimizePdf,
+  gpuCapabilities,
   onBack,
   onStart
 }) {
@@ -204,6 +205,7 @@ export default function Step2DestinationConfig({
           imageFormat={imageFormat} setImageFormat={setImageFormat} imageQuality={imageQuality} setImageQuality={setImageQuality}
           resolutionCap={resolutionCap} setResolutionCap={setResolutionCap}
           videoPreset={videoPreset} setVideoPreset={setVideoPreset} setVideoCrf={setVideoCrf}
+          gpuCapabilities={gpuCapabilities}
         />
 
         {/* PDF & Document Optimization Engine */}

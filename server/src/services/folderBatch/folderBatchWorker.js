@@ -10,6 +10,8 @@ import {
 } from './folderBatchState.js';
 import { formatDuration } from './folderScanner.js';
 import { runDualQueuePipeline } from './folderBatchScheduler.js';
+import { configureSharpForBatch } from './folderImageProcessor.js';
+import { getHardwareCapabilities } from '../video/gpuDetector.js';
 
 const formatBytes = (bytes) => {
   if (!bytes || bytes <= 0) return '0 B';
@@ -81,11 +83,33 @@ export async function runBatchWorker(batchId) {
     const startTime = batch.startTime || Date.now();
     let lastEmitTime = 0;
 
+    const caps = await getHardwareCapabilities();
+    batch.stats.gpuCapabilities = {
+      ffmpegAvailable: caps.ffmpegAvailable,
+      qsvAvailable: caps.qsvAvailable,
+      encoders: caps.encoders,
+      recommendedEngine: caps.recommendedEngine,
+      reason: caps.reason
+    };
+    if (!batch.stats.videoEngines) {
+      batch.stats.videoEngines = { qsvFull: 0, qsvHybrid: 0, cpuFallback: 0, smartCopy: 0 };
+    }
+
     const numCores = os.cpus().length || 4;
-    // Dynamic Turbo Allocation: Scale workers up to 6 on 8-core CPU for maximum photo throughput
-    const cpuWorkers = Math.max(3, Math.min(6, numCores - 1));
-    // Dual QuickSync engines on Intel Iris Xe: 2 parallel GPU video workers
-    const gpuWorkers = 2;
+    const totalRamGB = os.totalmem() / (1024 ** 3);
+    // Keep worker threads x Sharp threads <= available cores and guard 8 GB systems against OOM
+    const cpuWorkers = totalRamGB <= 9
+      ? Math.max(2, Math.min(3, Math.floor(numCores / 2)))
+      : Math.max(3, Math.min(5, numCores - 2));
+    const sharpConcurrency = totalRamGB <= 9
+      ? 2
+      : Math.max(2, Math.floor(Math.max(2, numCores - 2) / cpuWorkers));
+    configureSharpForBatch({
+      sharpConcurrency,
+      cacheMemoryMB: totalRamGB <= 9 ? 96 : 160
+    });
+    // Use up to 2 QuickSync hardware engines on Iris Xe; cap CPU-only software encode to 1 worker
+    const gpuWorkers = caps.qsvAvailable ? 2 : 1;
 
     const pendingDbDocs = [];
     const savedSourcePaths = new Set();
@@ -152,7 +176,7 @@ export async function runBatchWorker(batchId) {
       }
     };
 
-    await runDualQueuePipeline({ batch, emitThrottled, cpuWorkers, gpuWorkers, onItemProcessed });
+    await runDualQueuePipeline({ batch, emitThrottled, cpuWorkers, gpuWorkers, caps, onItemProcessed });
     await flushDbBuffer(true);
 
     if (!batch.isCancelled) {
@@ -181,7 +205,8 @@ export async function runBatchWorker(batchId) {
           failed: batch.stats.failed,
           originalBytes: batch.stats.originalBytesProcessed,
           compressedBytes: batch.stats.compressedBytesProcessed,
-          savedPercent: batch.stats.totalFiles > 0 ? Math.round((batch.stats.bytesSaved / (batch.stats.originalBytesProcessed || 1)) * 100) : 0
+          savedPercent: batch.stats.totalFiles > 0 ? Math.round((batch.stats.bytesSaved / (batch.stats.originalBytesProcessed || 1)) * 100) : 0,
+          videoEngines: batch.stats.videoEngines
         },
         files: batch.files
       }).catch((err) => console.error('[DB] folderBatchWorker saveBatchRecord failed:', err.message));
@@ -203,7 +228,8 @@ export async function runBatchWorker(batchId) {
           failed: batch.stats.failed,
           originalBytes: batch.stats.originalBytesProcessed,
           compressedBytes: batch.stats.compressedBytesProcessed,
-          savedPercent: batch.stats.originalBytesProcessed > 0 ? Math.round((batch.stats.bytesSaved / batch.stats.originalBytesProcessed) * 100) : 0
+          savedPercent: batch.stats.originalBytesProcessed > 0 ? Math.round((batch.stats.bytesSaved / batch.stats.originalBytesProcessed) * 100) : 0,
+          videoEngines: batch.stats.videoEngines
         },
         files: processedFiles
       }).catch((err) => console.error('[DB] folderBatchWorker saveBatchRecord failed:', err.message));

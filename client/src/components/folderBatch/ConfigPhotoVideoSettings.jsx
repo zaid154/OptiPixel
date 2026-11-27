@@ -10,7 +10,8 @@ export default function ConfigPhotoVideoSettings({
   setResolutionCap,
   videoPreset,
   setVideoPreset,
-  setVideoCrf
+  setVideoCrf,
+  gpuCapabilities = null
 }) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -100,7 +101,32 @@ export default function ConfigPhotoVideoSettings({
           <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
             <Film className="w-3.5 h-3.5 text-amber-600" /> <span>Video Presets</span>
           </div>
-          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-mono font-semibold">Intel Iris Xe QSV</span>
+          {!gpuCapabilities ? (
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-mono font-semibold">
+              Checking GPU...
+            </span>
+          ) : gpuCapabilities.ffmpegAvailable === false ? (
+            <span
+              className="text-[10px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-900 font-mono font-semibold border border-rose-300"
+              title={gpuCapabilities.reason || 'FFmpeg binary not installed on host'}
+            >
+              FFmpeg Missing (Install Required)
+            </span>
+          ) : gpuCapabilities.qsvAvailable ? (
+            <span
+              className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-mono font-semibold"
+              title={`Detected encoders: ${(gpuCapabilities.encoders || []).join(', ')} (${gpuCapabilities.initMode})`}
+            >
+              Intel QSV Ready ({(gpuCapabilities.encoders || ['h264_qsv'])[0]})
+            </span>
+          ) : (
+            <span
+              className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-mono font-semibold border border-amber-200"
+              title={gpuCapabilities.reason || 'QSV encoder unavailable on host'}
+            >
+              CPU Fallback Mode (No QSV)
+            </span>
+          )}
         </div>
         <div className="space-y-1.5">
           {[

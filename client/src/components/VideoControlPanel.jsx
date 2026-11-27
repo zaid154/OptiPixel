@@ -33,6 +33,7 @@ export default function VideoControlPanel({
   percentageSaved,
   hasResult,
   jobId,
+  encoderUsed = null,
   verification
 }) {
   const origMB = parseFloat(originalSizeMB) || 10;
@@ -119,7 +120,7 @@ export default function VideoControlPanel({
           <div className="flex items-center justify-between text-xs">
             <span className="text-zinc-300 font-semibold flex items-center gap-1.5">
               <Zap className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
-              Hardware Accelerated
+              {encoderUsed || 'Selecting Video Encoder...'}
             </span>
             <span className="font-mono text-emerald-400 font-bold">{progress}%</span>
           </div>
@@ -137,7 +138,7 @@ export default function VideoControlPanel({
         </div>
       )}
 
-      {hasResult && <VideoVerificationReport verification={verification} />}
+      {hasResult && <VideoVerificationReport verification={verification} encoderUsed={encoderUsed} />}
 
       {/* Actions */}
       <div className="flex flex-col gap-1.5">

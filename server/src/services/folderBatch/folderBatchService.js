@@ -88,10 +88,12 @@ export class FolderBatchService {
     const activeSettings = {
       imageFormat: settings.imageFormat || 'original',
       imageQuality: parseInt(settings.imageQuality || 96, 10),
+      resolutionCap: settings.resolutionCap || 'original',
       preserveExif: settings.preserveExif !== false,
       videoPreset: settings.videoPreset || 'balanced',
       videoCrf: parseInt(settings.videoCrf || 23, 10),
       videoMode: settings.videoMode || 'smart',
+      optimizePdf: settings.optimizePdf !== false,
       copyNonMedia: settings.copyNonMedia !== false,
       skipExisting: settings.skipExisting !== false,
       smartQualityGuard: settings.smartQualityGuard !== false,
@@ -133,6 +135,8 @@ export class FolderBatchService {
                 bytesSaved: Math.max(0, f.size - st.size),
                 savedPercent: f.size > 0 ? Math.round(((f.size - st.size) / f.size) * 100) : 0,
                 folder: path.dirname(f.relativePath),
+                encoderUsed: f.type === 'video' ? 'Skipped (Already Exists)' : null,
+                engineType: f.type === 'video' ? 'smart_copy' : null,
                 error: null
               };
             }
@@ -172,6 +176,17 @@ export class FolderBatchService {
           : 0,
         currentFile: '',
         currentType: '',
+        activePhotoFile: '',
+        activeVideoFile: '',
+        activeVideoEngine: '',
+        activeVideoEngineType: null,
+        videoEngines: {
+          qsvFull: 0,
+          qsvHybrid: 0,
+          cpuFallback: 0,
+          smartCopy: preVideosDone
+        },
+        gpuCapabilities: null,
         currentSpeed: '0 items/s',
         elapsedFormatted: '00:00',
         remainingFormatted: scanData.stats.estimatedFormatted,

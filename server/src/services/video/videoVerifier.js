@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import fs from 'fs';
 import { getVideoMetadata } from './videoMetadata.js';
+import { getFfmpegPath } from './ffmpegBinary.js';
 
 export async function verifyIntegrity({ outputPath, inputMetadata, options = {} }) {
   try {
@@ -48,7 +49,7 @@ export async function verifyIntegrity({ outputPath, inputMetadata, options = {} 
 
     // 4. Bitstream Validation Check
     const bitstreamClean = await new Promise((resolve) => {
-      const p = spawn('ffmpeg', ['-v', 'error', '-i', outputPath, '-t', '5', '-f', 'null', '-']);
+      const p = spawn(getFfmpegPath(), ['-v', 'error', '-i', outputPath, '-t', '5', '-f', 'null', '-']);
       p.on('close', (code) => resolve(code === 0));
       p.on('error', () => resolve(false));
     });

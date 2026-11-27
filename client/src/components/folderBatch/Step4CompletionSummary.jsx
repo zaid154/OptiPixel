@@ -37,6 +37,10 @@ export default function Step4CompletionSummary({
 
   const sourceDir = batchProgress.sourceDir || '';
   const destDir = batchProgress.destDir || '';
+  const videoEngines = stats.videoEngines || null;
+  const qsvCount = videoEngines ? ((videoEngines.qsvFull || 0) + (videoEngines.qsvHybrid || 0)) : 0;
+  const cpuVideoCount = videoEngines ? (videoEngines.cpuFallback || 0) : 0;
+  const smartCopyVideoCount = videoEngines ? (videoEngines.smartCopy || 0) : 0;
 
   const handleCopyDest = () => {
     if (!destDir) return;
@@ -155,7 +159,9 @@ export default function Step4CompletionSummary({
               {stats.elapsedFormatted || '0s'}
             </div>
             <span className="text-xs text-amber-700/80 font-mono block">
-              Direct NVMe/SSD Hardware Engine
+              {videoEngines && (qsvCount + cpuVideoCount + smartCopyVideoCount) > 0
+                ? `QSV GPU: ${qsvCount} • CPU: ${cpuVideoCount} • Kept: ${smartCopyVideoCount}`
+                : 'Parallel Batch Engine'}
             </span>
           </div>
 
