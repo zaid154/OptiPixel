@@ -81,204 +81,340 @@ export default function EnhancerControlPanel({ enhancer }) {
               {isPhoto ? 'Photo Quality Enhancer' : 'Video Quality Enhancer'}
             </h3>
             <p className="text-[10px] text-slate-500">
-              {isPhoto ? 'Sharp Lanczos3 + CLAHE + Denoise' : 'FFmpeg Lanczos + HQDN3D + QSV'}
+              {isPhoto
+                ? (enhancer.photoEngine === 'ai' ? 'Real-ESRGAN Neural Super-Resolution' : 'Sharp Lanczos3 + CLAHE + Clarity')
+                : 'FFmpeg Lanczos + HQDN3D + QSV'}
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => isPhoto ? enhancer.applyPhotoPreset(enhancer.photoPreset === 'custom' ? 'auto_hd' : enhancer.photoPreset) : enhancer.applyVideoPreset(enhancer.videoPreset === 'custom' ? 'clarity_hd' : enhancer.videoPreset)}
-          className="text-[10px] font-bold text-slate-500 hover:text-emerald-700 px-2 py-1 rounded-lg hover:bg-slate-100 transition cursor-pointer"
-          title="Reset sliders to selected preset"
-        >
-          Reset Tuning
-        </button>
+        {(!isPhoto || enhancer.photoEngine === 'fast') && (
+          <button
+            type="button"
+            onClick={() => isPhoto ? enhancer.applyPhotoPreset(enhancer.photoPreset === 'custom' ? 'auto_hd' : enhancer.photoPreset) : enhancer.applyVideoPreset(enhancer.videoPreset === 'custom' ? 'clarity_hd' : enhancer.videoPreset)}
+            className="text-[10px] font-bold text-slate-500 hover:text-emerald-700 px-2 py-1 rounded-lg hover:bg-slate-100 transition cursor-pointer"
+            title="Reset sliders to selected preset"
+          >
+            Reset Tuning
+          </button>
+        )}
       </div>
 
-      {/* 1-Click Presets */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
-          <span className="flex items-center gap-1">
-            <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-            Enhancement Presets
-          </span>
-          {activePreset === 'custom' && (
-            <span className="text-[10px] font-mono text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-              CUSTOM
-            </span>
-          )}
-        </div>
-        <div className="grid grid-cols-2 gap-1.5">
-          {Object.entries(presets).map(([key, item]) => {
-            const active = activePreset === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => (isPhoto ? enhancer.applyPhotoPreset(key) : enhancer.applyVideoPreset(key))}
-                className={`text-left p-2 rounded-xl border transition cursor-pointer ${
-                  active
-                    ? 'border-emerald-500 bg-emerald-50/70 text-emerald-950 shadow-2xs'
-                    : 'border-slate-200 bg-slate-50/60 hover:bg-slate-100 text-slate-700'
-                }`}
-              >
-                <div className="text-[11px] font-bold truncate">{item.label}</div>
-                <div className="text-[9.5px] text-slate-500 truncate mt-0.5">{item.desc}</div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Core Clarity Controls */}
-      <div className="space-y-3 p-3 rounded-xl bg-slate-50/80 border border-slate-200/80">
-        {isPhoto ? (
-          <>
-            <SegmentedGroup
-              label="HD Upscale (Lanczos3)"
-              value={`${enhancer.photoUpscaleScale}x`}
-              options={[
-                { value: '1x', label: '1x Orig' },
-                { value: '2x', label: '2x HD' },
-                { value: '4x', label: '4x Ultra' }
-              ]}
-              onChange={(v) => {
-                enhancer.setPhotoPreset('custom');
-                enhancer.setPhotoUpscaleScale(parseInt(v, 10));
-              }}
-            />
-
-            <SegmentedGroup
-              label="Noise Cleanup (Denoise)"
-              value={enhancer.photoDenoise}
-              options={['none', 'light', 'medium', 'strong']}
-              onChange={(v) => { enhancer.setPhotoPreset('custom'); enhancer.setPhotoDenoise(v); }}
-            />
-
-            <SegmentedGroup
-              label="Detail Micro-Sharpen"
-              value={enhancer.photoSharpen}
-              options={['none', 'light', 'medium', 'ultra']}
-              onChange={(v) => { enhancer.setPhotoPreset('custom'); enhancer.setPhotoSharpen(v); }}
-            />
-
-            <SegmentedGroup
-              label="Adaptive Contrast (CLAHE)"
-              value={enhancer.photoClahe}
-              options={['none', 'subtle', 'medium', 'strong']}
-              onChange={(v) => { enhancer.setPhotoPreset('custom'); enhancer.setPhotoClahe(v); }}
-            />
-
+      {/* Photo Engine Selector: AI Neural HD (Real-ESRGAN) vs Fast Filters (Sharp) */}
+      {isPhoto && (
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 border border-slate-200 rounded-xl">
             <button
               type="button"
-              onClick={() => { enhancer.setPhotoPreset('custom'); enhancer.setPhotoAutoLevels(!enhancer.photoAutoLevels); }}
-              className={`w-full py-1.5 px-3 rounded-lg border text-[11px] font-bold transition flex items-center justify-between cursor-pointer ${
-                enhancer.photoAutoLevels
-                  ? 'border-emerald-500 bg-white text-emerald-900 shadow-2xs'
-                  : 'border-slate-200 bg-white/70 text-slate-600 hover:bg-white'
+              onClick={() => enhancer.setPhotoEngine('ai')}
+              className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1 ${
+                enhancer.photoEngine === 'ai'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <span>Auto Dynamic Levels (Histogram Stretch)</span>
-              <span className={`font-mono text-[10px] ${enhancer.photoAutoLevels ? 'text-emerald-700' : 'text-slate-400'}`}>
-                {enhancer.photoAutoLevels ? 'ON' : 'OFF'}
-              </span>
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>AI Neural HD</span>
             </button>
-          </>
-        ) : (
-          <>
-            <SegmentedGroup
-              label="Resolution Upscale"
-              value={enhancer.videoResolution}
-              options={[
-                { value: 'original', label: 'Orig' },
-                { value: '1080p', label: '1080p' },
-                { value: '2x', label: '2x HD' },
-                { value: '4k', label: '4K' }
-              ]}
-              onChange={(v) => { enhancer.setVideoPreset('custom'); enhancer.setVideoResolution(v); }}
-            />
+            <button
+              type="button"
+              onClick={() => enhancer.setPhotoEngine('fast')}
+              className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1 ${
+                enhancer.photoEngine === 'fast'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>Fast Sharp</span>
+            </button>
+          </div>
 
-            <SegmentedGroup
-              label="Grain & Compression Denoise"
-              value={enhancer.videoDenoise}
-              options={['none', 'light', 'medium', 'strong']}
-              onChange={(v) => { enhancer.setVideoPreset('custom'); enhancer.setVideoDenoise(v); }}
-            />
-
-            <SegmentedGroup
-              label="Crisp Detail Sharpening"
-              value={enhancer.videoSharpen}
-              options={['none', 'light', 'medium', 'ultra']}
-              onChange={(v) => { enhancer.setVideoPreset('custom'); enhancer.setVideoSharpen(v); }}
-            />
-          </>
-        )}
-      </div>
-
-      {/* Tone Sliders */}
-      <div className="space-y-2.5 p-3 rounded-xl bg-slate-50/70 border border-slate-200/80">
-        <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
-          <Sliders className="w-3.5 h-3.5 text-emerald-600" />
-          <span>Color & Exposure Fine-Tuning</span>
+          {!enhancer.aiStatus.available && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-[11px] font-bold text-amber-950">
+                    {enhancer.photoEngine === 'ai' ? 'AI Neural Engine Setup Required' : 'Want Real Remini-Style AI Restoration?'}
+                  </div>
+                  <div className="text-[10px] text-amber-800 leading-relaxed mt-0.5">
+                    Low-res blurry photos need Real-ESRGAN (~46 MB offline GPU binary) to rebuild pixels cleanly.
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={enhancer.aiStatus.installing}
+                  onClick={enhancer.installAiEngine}
+                  className="flex-1 py-1.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
+                >
+                  {enhancer.aiStatus.installing ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Downloading AI (~46 MB)...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-3.5 h-3.5" />
+                      <span>1-Click Download & Enable AI</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => enhancer.checkAiStatus(true)}
+                  className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 text-[10px] font-bold cursor-pointer"
+                  title="Recheck if already placed in server/bin/realesrgan"
+                >
+                  Recheck
+                </button>
+              </div>
+            </div>
+          )}
         </div>
+      )}
 
-        {isPhoto ? (
-          <>
-            <RangeSlider
-              label="Contrast"
-              value={enhancer.photoContrast}
-              min={0.85} max={1.4} step={0.01}
-              displayValue={`${Math.round((enhancer.photoContrast - 1) * 100) >= 0 ? '+' : ''}${Math.round((enhancer.photoContrast - 1) * 100)}%`}
-              onChange={(v) => { enhancer.setPhotoPreset('custom'); enhancer.setPhotoContrast(v); }}
-            />
-            <RangeSlider
-              label="Brightness"
-              value={enhancer.photoBrightness}
-              min={0.8} max={1.35} step={0.01}
-              displayValue={`${Math.round((enhancer.photoBrightness - 1) * 100) >= 0 ? '+' : ''}${Math.round((enhancer.photoBrightness - 1) * 100)}%`}
-              onChange={(v) => { enhancer.setPhotoPreset('custom'); enhancer.setPhotoBrightness(v); }}
-            />
-            <RangeSlider
-              label="Vibrance / Saturation"
-              value={enhancer.photoSaturation}
-              min={0.75} max={1.5} step={0.01}
-              displayValue={`${Math.round((enhancer.photoSaturation - 1) * 100) >= 0 ? '+' : ''}${Math.round((enhancer.photoSaturation - 1) * 100)}%`}
-              onChange={(v) => { enhancer.setPhotoPreset('custom'); enhancer.setPhotoSaturation(v); }}
-            />
-          </>
-        ) : (
-          <>
-            <RangeSlider
-              label="Contrast"
-              value={enhancer.videoContrast}
-              min={0.85} max={1.4} step={0.01}
-              displayValue={enhancer.videoContrast.toFixed(2)}
-              onChange={(v) => { enhancer.setVideoPreset('custom'); enhancer.setVideoContrast(v); }}
-            />
-            <RangeSlider
-              label="Brightness"
-              value={enhancer.videoBrightness}
-              min={-0.2} max={0.2} step={0.01}
-              displayValue={`${enhancer.videoBrightness >= 0 ? '+' : ''}${enhancer.videoBrightness.toFixed(2)}`}
-              onChange={(v) => { enhancer.setVideoPreset('custom'); enhancer.setVideoBrightness(v); }}
-            />
-            <RangeSlider
-              label="Vibrance / Saturation"
-              value={enhancer.videoSaturation}
-              min={0.6} max={1.6} step={0.02}
-              displayValue={enhancer.videoSaturation.toFixed(2)}
-              onChange={(v) => { enhancer.setVideoPreset('custom'); enhancer.setVideoSaturation(v); }}
-            />
-            <RangeSlider
-              label="Shadow Recovery (Gamma)"
-              value={enhancer.videoGamma}
-              min={0.85} max={1.45} step={0.01}
-              displayValue={enhancer.videoGamma.toFixed(2)}
-              onChange={(v) => { enhancer.setVideoPreset('custom'); enhancer.setVideoGamma(v); }}
-            />
-          </>
-        )}
-      </div>
+      {isPhoto && enhancer.photoEngine === 'ai' ? (
+        <div className="space-y-3 p-3 rounded-xl bg-emerald-50/40 border border-emerald-200/80">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
+              <span>AI Model (Real-ESRGAN)</span>
+              <span className="font-mono text-[10px] text-emerald-700">
+                {enhancer.aiStatus.available ? 'READY' : 'NOT INSTALLED'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-1.5">
+              {[
+                { id: 'realesrgan-x4plus', title: 'Photo & Blur Rescue (x4plus)', desc: 'Removes JPEG blocking & restores textures' },
+                { id: 'realesr-animevideov3', title: 'Fast Crisp Neural (v3)', desc: '2x-3x faster lightweight HD upscaler' },
+                { id: 'realesrgan-x4plus-anime', title: 'Illustration / Anime', desc: 'Clean sharp lines & flat artwork' }
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => enhancer.setAiModel(m.id)}
+                  className={`text-left p-2 rounded-xl border transition cursor-pointer ${
+                    enhancer.aiModel === m.id
+                      ? 'border-emerald-500 bg-white text-emerald-950 shadow-2xs'
+                      : 'border-slate-200 bg-white/60 hover:bg-white text-slate-700'
+                  }`}
+                >
+                  <div className="text-[11px] font-bold">{m.title}</div>
+                  <div className="text-[9.5px] text-slate-500">{m.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <SegmentedGroup
+            label="AI Output Upscale"
+            value={`${enhancer.aiScale}x`}
+            options={[
+              { value: '2x', label: '2x HD' },
+              { value: '4x', label: '4x Ultra-HD' }
+            ]}
+            onChange={(v) => enhancer.setAiScale(parseInt(v, 10))}
+          />
+
+          <SegmentedGroup
+            label="Post-AI Tone Polish"
+            value={enhancer.aiToneFinish}
+            options={[
+              { value: 'natural', label: 'Natural' },
+              { value: 'vivid', label: 'Vivid' },
+              { value: 'crisp_doc', label: 'Text Crisp' }
+            ]}
+            onChange={enhancer.setAiToneFinish}
+          />
+        </div>
+      ) : (
+        <>
+          {/* 1-Click Presets */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
+              <span className="flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                Enhancement Presets
+              </span>
+              {activePreset === 'custom' && (
+                <span className="text-[10px] font-mono text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                  CUSTOM
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {Object.entries(presets).map(([key, item]) => {
+                const active = activePreset === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => (isPhoto ? enhancer.applyPhotoPreset(key) : enhancer.applyVideoPreset(key))}
+                    className={`text-left p-2 rounded-xl border transition cursor-pointer ${
+                      active
+                        ? 'border-emerald-500 bg-emerald-50/70 text-emerald-950 shadow-2xs'
+                        : 'border-slate-200 bg-slate-50/60 hover:bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    <div className="text-[11px] font-bold truncate">{item.label}</div>
+                    <div className="text-[9.5px] text-slate-500 truncate mt-0.5">{item.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Core Clarity Controls */}
+          <div className="space-y-3 p-3 rounded-xl bg-slate-50/80 border border-slate-200/80">
+            {isPhoto ? (
+              <>
+                <SegmentedGroup
+                  label="HD Upscale (Lanczos3)"
+                  value={`${enhancer.photoUpscaleScale}x`}
+                  options={[
+                    { value: '1x', label: '1x Orig' },
+                    { value: '2x', label: '2x HD' },
+                    { value: '4x', label: '4x Ultra' }
+                  ]}
+                  onChange={(v) => {
+                    enhancer.setPhotoPreset('custom');
+                    enhancer.setPhotoUpscaleScale(parseInt(v, 10));
+                  }}
+                />
+
+                <SegmentedGroup
+                  label="Noise Cleanup (Denoise)"
+                  value={enhancer.photoDenoise}
+                  options={['none', 'light', 'medium', 'strong']}
+                  onChange={(v) => { enhancer.setPhotoPreset('custom'); enhancer.setPhotoDenoise(v); }}
+                />
+
+                <SegmentedGroup
+                  label="Detail Micro-Sharpen"
+                  value={enhancer.photoSharpen}
+                  options={['none', 'light', 'medium', 'ultra']}
+                  onChange={(v) => { enhancer.setPhotoPreset('custom'); enhancer.setPhotoSharpen(v); }}
+                />
+
+                <SegmentedGroup
+                  label="Adaptive Contrast (CLAHE)"
+                  value={enhancer.photoClahe}
+                  options={['none', 'subtle', 'medium', 'strong']}
+                  onChange={(v) => { enhancer.setPhotoPreset('custom'); enhancer.setPhotoClahe(v); }}
+                />
+
+                <button
+                  type="button"
+                  onClick={() => { enhancer.setPhotoPreset('custom'); enhancer.setPhotoAutoLevels(!enhancer.photoAutoLevels); }}
+                  className={`w-full py-1.5 px-3 rounded-lg border text-[11px] font-bold transition flex items-center justify-between cursor-pointer ${
+                    enhancer.photoAutoLevels
+                      ? 'border-emerald-500 bg-white text-emerald-900 shadow-2xs'
+                      : 'border-slate-200 bg-white/70 text-slate-600 hover:bg-white'
+                  }`}
+                >
+                  <span>Auto Dynamic Levels (Histogram Stretch)</span>
+                  <span className={`font-mono text-[10px] ${enhancer.photoAutoLevels ? 'text-emerald-700' : 'text-slate-400'}`}>
+                    {enhancer.photoAutoLevels ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+              </>
+            ) : (
+              <>
+                <SegmentedGroup
+                  label="Resolution Upscale"
+                  value={enhancer.videoResolution}
+                  options={[
+                    { value: 'original', label: 'Orig' },
+                    { value: '1080p', label: '1080p' },
+                    { value: '2x', label: '2x HD' },
+                    { value: '4k', label: '4K' }
+                  ]}
+                  onChange={(v) => { enhancer.setVideoPreset('custom'); enhancer.setVideoResolution(v); }}
+                />
+
+                <SegmentedGroup
+                  label="Grain & Compression Denoise"
+                  value={enhancer.videoDenoise}
+                  options={['none', 'light', 'medium', 'strong']}
+                  onChange={(v) => { enhancer.setVideoPreset('custom'); enhancer.setVideoDenoise(v); }}
+                />
+
+                <SegmentedGroup
+                  label="Crisp Detail Sharpening"
+                  value={enhancer.videoSharpen}
+                  options={['none', 'light', 'medium', 'ultra']}
+                  onChange={(v) => { enhancer.setVideoPreset('custom'); enhancer.setVideoSharpen(v); }}
+                />
+              </>
+            )}
+          </div>
+
+          {/* Tone Sliders */}
+          <div className="space-y-2.5 p-3 rounded-xl bg-slate-50/70 border border-slate-200/80">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+              <Sliders className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Color & Exposure Fine-Tuning</span>
+            </div>
+
+            {isPhoto ? (
+              <>
+                <RangeSlider
+                  label="Contrast"
+                  value={enhancer.photoContrast}
+                  min={0.85} max={1.4} step={0.01}
+                  displayValue={`${Math.round((enhancer.photoContrast - 1) * 100) >= 0 ? '+' : ''}${Math.round((enhancer.photoContrast - 1) * 100)}%`}
+                  onChange={(v) => { enhancer.setPhotoPreset('custom'); enhancer.setPhotoContrast(v); }}
+                />
+                <RangeSlider
+                  label="Brightness"
+                  value={enhancer.photoBrightness}
+                  min={0.8} max={1.35} step={0.01}
+                  displayValue={`${Math.round((enhancer.photoBrightness - 1) * 100) >= 0 ? '+' : ''}${Math.round((enhancer.photoBrightness - 1) * 100)}%`}
+                  onChange={(v) => { enhancer.setPhotoPreset('custom'); enhancer.setPhotoBrightness(v); }}
+                />
+                <RangeSlider
+                  label="Vibrance / Saturation"
+                  value={enhancer.photoSaturation}
+                  min={0.75} max={1.5} step={0.01}
+                  displayValue={`${Math.round((enhancer.photoSaturation - 1) * 100) >= 0 ? '+' : ''}${Math.round((enhancer.photoSaturation - 1) * 100)}%`}
+                  onChange={(v) => { enhancer.setPhotoPreset('custom'); enhancer.setPhotoSaturation(v); }}
+                />
+              </>
+            ) : (
+              <>
+                <RangeSlider
+                  label="Contrast"
+                  value={enhancer.videoContrast}
+                  min={0.85} max={1.4} step={0.01}
+                  displayValue={enhancer.videoContrast.toFixed(2)}
+                  onChange={(v) => { enhancer.setVideoPreset('custom'); enhancer.setVideoContrast(v); }}
+                />
+                <RangeSlider
+                  label="Brightness"
+                  value={enhancer.videoBrightness}
+                  min={-0.2} max={0.2} step={0.01}
+                  displayValue={`${enhancer.videoBrightness >= 0 ? '+' : ''}${enhancer.videoBrightness.toFixed(2)}`}
+                  onChange={(v) => { enhancer.setVideoPreset('custom'); enhancer.setVideoBrightness(v); }}
+                />
+                <RangeSlider
+                  label="Vibrance / Saturation"
+                  value={enhancer.videoSaturation}
+                  min={0.6} max={1.6} step={0.02}
+                  displayValue={enhancer.videoSaturation.toFixed(2)}
+                  onChange={(v) => { enhancer.setVideoPreset('custom'); enhancer.setVideoSaturation(v); }}
+                />
+                <RangeSlider
+                  label="Shadow Recovery (Gamma)"
+                  value={enhancer.videoGamma}
+                  min={0.85} max={1.45} step={0.01}
+                  displayValue={enhancer.videoGamma.toFixed(2)}
+                  onChange={(v) => { enhancer.setVideoPreset('custom'); enhancer.setVideoGamma(v); }}
+                />
+              </>
+            )}
+          </div>
+        </>
+      )}
 
       {/* Output Encoding Options */}
       <div className="space-y-2.5 pt-1 border-t border-slate-100">

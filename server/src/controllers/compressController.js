@@ -2,10 +2,59 @@ import archiver from 'archiver';
 import path from 'path';
 import crypto from 'crypto';
 import { CompressionService } from '../services/compressionService.js';
+import { AiImageEnhancer } from '../services/enhancer/aiImageEnhancer.js';
+import { resolveAiBinary, getAvailableModels, installAiEnhancerBinary, REALESRGAN_WIN_ZIP_URL } from '../services/enhancer/aiBinary.js';
 import { OptimizationLog } from '../models/OptimizationLog.js';
 import { withDbRetry } from '../utils/dbRetryQueue.js';
 
 const imageBufferCache = new Map();
+
+function resolveSessionImage(req) {
+  if (req.file) {
+    const sessionImageId = crypto.randomUUID();
+    imageBufferCache.set(sessionImageId, {
+      buffer: req.file.buffer,
+      originalname: req.file.originalname,
+      timestamp: Date.now()
+    });
+    return {
+      imageBuffer: req.file.buffer,
+      originalName: req.file.originalname,
+      sessionImageId
+    };
+  }
+
+  const sessionImageId = req.body?.sessionImageId;
+  if (sessionImageId && imageBufferCache.has(sessionImageId)) {
+    const cached = imageBufferCache.get(sessionImageId);
+    cached.timestamp = Date.now();
+    return {
+      imageBuffer: cached.buffer,
+      originalName: cached.originalname,
+      sessionImageId
+    };
+  }
+
+  return null;
+}
+
+function sendProcessedImage(res, result, outputFilename, sessionImageId = null) {
+  const headers = {
+    'Content-Type': result.mimeType,
+    'Content-Disposition': `attachment; filename="${outputFilename}"`,
+    'X-Original-Size': result.originalSize,
+    'X-Compressed-Size': result.compressedSize,
+    'X-Saved-Percent': result.percentageSaved,
+    'X-Image-Width': result.info.width,
+    'X-Image-Height': result.info.height,
+    'Access-Control-Expose-Headers': 'X-Original-Size, X-Compressed-Size, X-Saved-Percent, X-Image-Width, X-Image-Height, X-Session-Image-Id, Content-Disposition'
+  };
+  if (sessionImageId) {
+    headers['X-Session-Image-Id'] = sessionImageId;
+  }
+  res.set(headers);
+  return res.send(result.buffer);
+}
 
 setInterval(() => {
   const now = Date.now();
@@ -43,27 +92,11 @@ const safeLogStats = async (logData) => {
 export class CompressController {
   static async compressSingle(req, res) {
     try {
-      let imageBuffer = null;
-      let originalName = 'photo.jpg';
-      let sessionImageId = req.body.sessionImageId;
-
-      if (req.file) {
-        imageBuffer = req.file.buffer;
-        originalName = req.file.originalname;
-        sessionImageId = crypto.randomUUID();
-        imageBufferCache.set(sessionImageId, {
-          buffer: imageBuffer,
-          originalname: originalName,
-          timestamp: Date.now()
-        });
-      } else if (sessionImageId && imageBufferCache.has(sessionImageId)) {
-        const cached = imageBufferCache.get(sessionImageId);
-        imageBuffer = cached.buffer;
-        originalName = cached.originalname;
-        cached.timestamp = Date.now();
-      } else {
+      const resolved = resolveSessionImage(req);
+      if (!resolved) {
         return res.status(400).json({ error: 'No image uploaded or session expired' });
       }
+      const { imageBuffer, originalName, sessionImageId } = resolved;
 
       const {
         format = 'webp', quality = 88, maxWidth, maxHeight,
@@ -105,21 +138,89 @@ export class CompressController {
         format
       });
 
-      res.set({
-        'Content-Type': result.mimeType,
-        'Content-Disposition': `attachment; filename="${outputFilename}"`,
-        'X-Original-Size': result.originalSize,
-        'X-Compressed-Size': result.compressedSize,
-        'X-Saved-Percent': result.percentageSaved,
-        'X-Image-Width': result.info.width,
-        'X-Image-Height': result.info.height,
-        'X-Session-Image-Id': sessionImageId,
-        'Access-Control-Expose-Headers': 'X-Original-Size, X-Compressed-Size, X-Saved-Percent, X-Image-Width, X-Image-Height, X-Session-Image-Id, Content-Disposition'
-      });
-
-      return res.send(result.buffer);
+      return sendProcessedImage(res, result, outputFilename, sessionImageId);
     } catch (error) {
       return res.status(500).json({ error: 'Failed to compress image', details: error.message });
+    }
+  }
+
+  static async getAiStatus(req, res) {
+    try {
+      const force = req.query.refresh === 'true';
+      const bin = resolveAiBinary(force);
+      const models = bin.available ? getAvailableModels(bin.modelsDir) : [];
+      return res.json({
+        available: bin.available,
+        exePath: bin.exePath,
+        installDir: bin.installDir || (bin.exePath ? path.dirname(bin.exePath) : null),
+        models,
+        downloadUrl: REALESRGAN_WIN_ZIP_URL
+      });
+    } catch (error) {
+      return res.status(500).json({ available: false, error: error.message });
+    }
+  }
+
+  static async installAiEngine(req, res) {
+    try {
+      const bin = await installAiEnhancerBinary();
+      const models = getAvailableModels(bin.modelsDir);
+      return res.json({
+        success: true,
+        available: bin.available,
+        exePath: bin.exePath,
+        models
+      });
+    } catch (error) {
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to download/extract AI engine',
+        details: error.message
+      });
+    }
+  }
+
+  static async enhanceAiImage(req, res) {
+    try {
+      const resolved = resolveSessionImage(req);
+      if (!resolved) {
+        return res.status(400).json({ error: 'No image uploaded or session expired' });
+      }
+      const { imageBuffer, originalName, sessionImageId } = resolved;
+
+      const {
+        model = 'realesrgan-x4plus',
+        scale = 2,
+        format = 'webp',
+        quality = 96,
+        toneFinish = 'natural'
+      } = req.body;
+
+      const result = await AiImageEnhancer.enhance(imageBuffer, {
+        model,
+        scale: parseInt(scale, 10) || 2,
+        format,
+        quality: parseInt(quality, 10) || 96,
+        toneFinish
+      });
+
+      const ext = format.toLowerCase().replace('jpeg', 'jpg');
+      const baseName = path.parse(originalName).name;
+      const outputFilename = `${baseName}_ai_${result.scaleApplied}x.${ext}`;
+
+      await safeLogStats({
+        originalName,
+        originalSize: result.originalSize,
+        compressedSize: result.compressedSize,
+        percentageSaved: result.percentageSaved,
+        format
+      });
+
+      res.set('X-AI-Model', result.modelUsed);
+      return sendProcessedImage(res, result, outputFilename, sessionImageId);
+    } catch (error) {
+      const status = error.code === 'AI_ENGINE_MISSING' ? 503 : 500;
+      return res.status(status).json({ error: error.message || 'AI enhancement failed', code: error.code });
     }
   }
 

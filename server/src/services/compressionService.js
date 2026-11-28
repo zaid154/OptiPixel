@@ -2,20 +2,20 @@ import sharp from 'sharp';
 import archiver from 'archiver';
 
 const IMAGE_ENHANCE_PRESETS = {
-  auto_hd: { denoise: 'light', clahe: 'subtle', brightness: 1.03, contrast: 1.07, saturation: 1.12, sharpen: 'medium' },
-  portrait: { denoise: 'light', clahe: 'subtle', brightness: 1.05, contrast: 1.04, saturation: 1.07, sharpen: 'light' },
-  night_fix: { denoise: 'medium', clahe: 'strong', brightness: 1.15, contrast: 1.1, saturation: 1.08, autoLevels: true, sharpen: 'medium' },
-  document_crisp: { denoise: 'light', clahe: 'strong', brightness: 1.06, contrast: 1.24, saturation: 0.95, autoLevels: true, sharpen: 'ultra' },
-  vivid_hdr: { denoise: 'none', clahe: 'medium', brightness: 1.03, contrast: 1.12, saturation: 1.24, sharpen: 'medium' }
+  auto_hd: { denoise: 'none', clahe: 'medium', brightness: 1.04, contrast: 1.08, saturation: 1.14, sharpen: 'ultra' },
+  portrait: { denoise: 'none', clahe: 'subtle', brightness: 1.05, contrast: 1.05, saturation: 1.08, sharpen: 'medium' },
+  night_fix: { denoise: 'light', clahe: 'strong', brightness: 1.16, contrast: 1.12, saturation: 1.1, autoLevels: true, sharpen: 'medium' },
+  document_crisp: { denoise: 'none', clahe: 'strong', brightness: 1.06, contrast: 1.25, saturation: 0.95, autoLevels: true, sharpen: 'ultra' },
+  vivid_hdr: { denoise: 'none', clahe: 'medium', brightness: 1.04, contrast: 1.14, saturation: 1.26, sharpen: 'medium' }
 };
 
 const SHARPEN_PROFILES = {
-  light: { sigma: 0.65, m1: 0.04, m2: 1.1, x1: 2.5, y2: 1.5, y3: 10.0 },
-  medium: { sigma: 0.75, m1: 0.06, m2: 1.35, x1: 2.0, y2: 2.0, y3: 14.0 },
-  ultra: { sigma: 0.9, m1: 0.09, m2: 1.65, x1: 1.8, y2: 2.0, y3: 18.0 }
+  light: { sigma: 0.9, m1: 0.12, m2: 2.2, x1: 2.5, y2: 8.0, y3: 12.0 },
+  medium: { sigma: 1.35, m1: 0.18, m2: 3.0, x1: 2.5, y2: 14.0, y3: 18.0 },
+  ultra: { sigma: 1.75, m1: 0.25, m2: 3.8, x1: 2.5, y2: 18.0, y3: 22.0 }
 };
 
-const CLAHE_SLOPES = { subtle: 2, medium: 4, strong: 6 };
+const CLAHE_SLOPES = { subtle: 2, medium: 4, strong: 7 };
 const DENOISE_MEDIAN = { light: 3, medium: 3, strong: 5 };
 const MAX_ENHANCE_DIM = 7680;
 

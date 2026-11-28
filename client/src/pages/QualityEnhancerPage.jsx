@@ -216,7 +216,7 @@ export default function QualityEnhancerPage({ showToast }) {
         </div>
       ) : hasPhoto ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-2 min-w-0">
             <ImageComparisonSlider
               originalUrl={enhancer.photoOrigUrl}
               compressedUrl={enhancer.photoOutUrl || enhancer.photoOrigUrl}
@@ -224,16 +224,16 @@ export default function QualityEnhancerPage({ showToast }) {
               compressedSize={enhancer.photoOutSize || enhancer.photoOrigSize}
               percentageSaved={photoSavedPct}
               enhance={true}
-              upscale2x={enhancer.photoUpscaleScale > 1}
+              upscale2x={enhancer.photoEngine === 'ai' || enhancer.photoUpscaleScale > 1}
             />
           </div>
-          <div className="lg:col-span-1">
+          <div className="lg:col-span-1 min-w-0">
             <EnhancerControlPanel enhancer={enhancer} />
           </div>
         </div>
       ) : (
         <div className={`grid gap-6 items-start ${enhancer.videoTheaterMode ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-3'}`}>
-          <div className={enhancer.videoTheaterMode ? 'col-span-1' : 'lg:col-span-2'}>
+          <div className={enhancer.videoTheaterMode ? 'col-span-1 min-w-0' : 'lg:col-span-2 min-w-0'}>
             <VideoPlayerComparison
               originalUrl={enhancer.videoOrigUrl}
               compressedUrl={enhancer.videoOutUrl}

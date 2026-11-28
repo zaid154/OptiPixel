@@ -11,6 +11,9 @@ const upload = multer({
 
 router.post('/single', upload.single('image'), CompressController.compressSingle);
 router.post('/target-size', upload.single('image'), CompressController.compressTargetSize);
+router.get('/ai-status', CompressController.getAiStatus);
+router.post('/ai-install', CompressController.installAiEngine);
+router.post('/ai-enhance', upload.single('image'), CompressController.enhanceAiImage);
 
 const batchUploadMiddleware = (req, res, next) => {
   upload.array('images', 100)(req, res, (err) => {

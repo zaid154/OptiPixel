@@ -2,49 +2,49 @@ import { useState, useEffect, useRef } from 'react';
 
 export const PHOTO_ENHANCE_PRESETS = {
   auto_hd: {
-    label: 'Auto HD',
-    desc: 'Balanced sharpness & clarity',
-    denoise: 'light',
-    clahe: 'subtle',
-    sharpen: 'medium',
-    brightness: 1.03,
-    contrast: 1.07,
-    saturation: 1.12,
+    label: 'Auto HD (2x)',
+    desc: '2x upscale + crisp clarity & contrast',
+    denoise: 'none',
+    clahe: 'medium',
+    sharpen: 'ultra',
+    brightness: 1.04,
+    contrast: 1.08,
+    saturation: 1.14,
     autoLevels: false,
-    upscaleScale: 1
+    upscaleScale: 2
   },
   portrait: {
     label: 'Portrait',
-    desc: 'Smooth skin & gentle contrast',
-    denoise: 'light',
+    desc: 'Natural faces & balanced sharpness',
+    denoise: 'none',
     clahe: 'subtle',
-    sharpen: 'light',
+    sharpen: 'medium',
     brightness: 1.05,
-    contrast: 1.04,
-    saturation: 1.07,
+    contrast: 1.05,
+    saturation: 1.08,
     autoLevels: false,
-    upscaleScale: 1
+    upscaleScale: 2
   },
   night_fix: {
     label: 'Night Fix',
     desc: 'Denoise & shadow recovery',
-    denoise: 'medium',
+    denoise: 'light',
     clahe: 'strong',
     sharpen: 'medium',
-    brightness: 1.15,
-    contrast: 1.1,
-    saturation: 1.08,
+    brightness: 1.16,
+    contrast: 1.12,
+    saturation: 1.1,
     autoLevels: true,
     upscaleScale: 1
   },
   document_crisp: {
     label: 'Notes / Text',
     desc: '2x upscale & crisp text contrast',
-    denoise: 'light',
+    denoise: 'none',
     clahe: 'strong',
     sharpen: 'ultra',
     brightness: 1.06,
-    contrast: 1.24,
+    contrast: 1.25,
     saturation: 0.95,
     autoLevels: true,
     upscaleScale: 2
@@ -55,9 +55,9 @@ export const PHOTO_ENHANCE_PRESETS = {
     denoise: 'none',
     clahe: 'medium',
     sharpen: 'medium',
-    brightness: 1.03,
-    contrast: 1.12,
-    saturation: 1.24,
+    brightness: 1.04,
+    contrast: 1.14,
+    saturation: 1.26,
     autoLevels: false,
     upscaleScale: 1
   }
@@ -114,6 +114,12 @@ export function useQualityEnhancer({ showToast }) {
   const [mediaKind, setMediaKind] = useState('photo'); // 'photo' | 'video'
 
   // Photo states
+  const [photoEngine, setPhotoEngine] = useState('fast'); // 'fast' (Sharp) | 'ai' (Real-ESRGAN)
+  const [aiStatus, setAiStatus] = useState({ available: false, loading: true, installing: false, models: [], installDir: '' });
+  const [aiModel, setAiModel] = useState('realesrgan-x4plus');
+  const [aiScale, setAiScale] = useState(4);
+  const [aiToneFinish, setAiToneFinish] = useState('natural');
+
   const [photoFile, setPhotoFile] = useState(null);
   const [photoOrigUrl, setPhotoOrigUrl] = useState('');
   const [photoOutUrl, setPhotoOutUrl] = useState('');
@@ -168,6 +174,53 @@ export function useQualityEnhancer({ showToast }) {
   const videoEventSourceRef = useRef(null);
   const videoPollRef = useRef(null);
 
+  const checkAiStatus = async (refresh = false) => {
+    try {
+      const res = await fetch(`/api/compress/ai-status${refresh ? '?refresh=true' : ''}`);
+      const json = await res.json();
+      setAiStatus((prev) => ({
+        ...prev,
+        loading: false,
+        available: Boolean(json.available),
+        models: json.models || [],
+        installDir: json.installDir || '',
+        downloadUrl: json.downloadUrl || ''
+      }));
+      if (json.available) {
+        setPhotoEngine((cur) => (cur === 'fast' && !photoFile ? 'ai' : cur));
+      }
+    } catch {
+      setAiStatus((prev) => ({ ...prev, loading: false, available: false }));
+    }
+  };
+
+  useEffect(() => {
+    checkAiStatus(false);
+  }, []);
+
+  const installAiEngine = async () => {
+    setAiStatus((prev) => ({ ...prev, installing: true }));
+    showToast?.('Downloading & installing Real-ESRGAN AI engine (~46 MB)...', 'info');
+    try {
+      const res = await fetch('/api/compress/ai-install', { method: 'POST' });
+      const json = await res.json();
+      if (!res.ok || !json.available) {
+        throw new Error(json.details || json.error || 'AI install failed');
+      }
+      setAiStatus((prev) => ({
+        ...prev,
+        installing: false,
+        available: true,
+        models: json.models || []
+      }));
+      setPhotoEngine('ai');
+      showToast?.('AI Neural Engine installed & enabled!', 'success');
+    } catch (err) {
+      setAiStatus((prev) => ({ ...prev, installing: false }));
+      showToast?.(err.message || 'Could not install AI engine', 'error');
+    }
+  };
+
   const applyPhotoPreset = (key) => {
     const p = PHOTO_ENHANCE_PRESETS[key];
     if (!p) return;
@@ -212,6 +265,8 @@ export function useQualityEnhancer({ showToast }) {
 
   const runPhotoEnhance = async (isDownload = false) => {
     if (!photoFile) return;
+    if (photoEngine === 'ai' && !aiStatus.available) return;
+
     if (photoAbortRef.current) photoAbortRef.current.abort();
     photoAbortRef.current = new AbortController();
 
@@ -225,18 +280,27 @@ export function useQualityEnhancer({ showToast }) {
       }
       formData.append('format', photoFormat);
       formData.append('quality', photoQuality);
-      formData.append('enhance', 'true');
-      formData.append('denoise', photoDenoise);
-      formData.append('clahe', photoClahe);
-      formData.append('sharpen', photoSharpen);
-      formData.append('brightness', photoBrightness);
-      formData.append('contrast', photoContrast);
-      formData.append('saturation', photoSaturation);
-      formData.append('autoLevels', photoAutoLevels);
-      formData.append('upscaleScale', photoUpscaleScale);
-      formData.append('isDownload', isDownload);
 
-      let res = await fetch('/api/compress/single', {
+      let endpoint = '/api/compress/single';
+      if (photoEngine === 'ai') {
+        endpoint = '/api/compress/ai-enhance';
+        formData.append('model', aiModel);
+        formData.append('scale', aiScale);
+        formData.append('toneFinish', aiToneFinish);
+      } else {
+        formData.append('enhance', 'true');
+        formData.append('denoise', photoDenoise);
+        formData.append('clahe', photoClahe);
+        formData.append('sharpen', photoSharpen);
+        formData.append('brightness', photoBrightness);
+        formData.append('contrast', photoContrast);
+        formData.append('saturation', photoSaturation);
+        formData.append('autoLevels', photoAutoLevels);
+        formData.append('upscaleScale', photoUpscaleScale);
+        formData.append('isDownload', isDownload);
+      }
+
+      let res = await fetch(endpoint, {
         method: 'POST',
         body: formData,
         signal: photoAbortRef.current.signal
@@ -246,14 +310,17 @@ export function useQualityEnhancer({ showToast }) {
         setPhotoSessionId(null);
         formData.delete('sessionImageId');
         formData.append('image', photoFile);
-        res = await fetch('/api/compress/single', {
+        res = await fetch(endpoint, {
           method: 'POST',
           body: formData,
           signal: photoAbortRef.current.signal
         });
       }
 
-      if (!res.ok) throw new Error('Photo enhancement failed');
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || 'Photo enhancement failed');
+      }
 
       const outW = parseInt(res.headers.get('X-Image-Width') || '0', 10);
       const outH = parseInt(res.headers.get('X-Image-Height') || '0', 10);
@@ -271,7 +338,7 @@ export function useQualityEnhancer({ showToast }) {
     } catch (err) {
       if (err.name !== 'AbortError') {
         console.error('[Enhancer] Photo error:', err);
-        showToast?.('Photo enhancement failed. Please retry.', 'error');
+        showToast?.(err.message || 'Photo enhancement failed. Please retry.', 'error');
       }
     } finally {
       setPhotoProcessing(false);
@@ -281,11 +348,13 @@ export function useQualityEnhancer({ showToast }) {
   useEffect(() => {
     if (!photoFile || mediaKind !== 'photo') return;
     if (photoDebounceRef.current) clearTimeout(photoDebounceRef.current);
-    photoDebounceRef.current = setTimeout(() => runPhotoEnhance(false), 350);
+    const delay = photoEngine === 'ai' ? 200 : 350;
+    photoDebounceRef.current = setTimeout(() => runPhotoEnhance(false), delay);
     return () => clearTimeout(photoDebounceRef.current);
   }, [
-    photoFile, mediaKind, photoFormat, photoQuality, photoDenoise, photoClahe,
-    photoSharpen, photoBrightness, photoContrast, photoSaturation, photoAutoLevels, photoUpscaleScale
+    photoFile, mediaKind, photoEngine, aiStatus.available, aiModel, aiScale, aiToneFinish,
+    photoFormat, photoQuality, photoDenoise, photoClahe, photoSharpen,
+    photoBrightness, photoContrast, photoSaturation, photoAutoLevels, photoUpscaleScale
   ]);
 
   const stopVideoStreams = () => {
@@ -479,7 +548,13 @@ export function useQualityEnhancer({ showToast }) {
 
   return {
     mediaKind, setMediaKind,
-    // Photo
+    // Photo (Fast Sharp + Real-ESRGAN AI)
+    photoEngine, setPhotoEngine,
+    aiStatus, checkAiStatus, installAiEngine,
+    aiModel, setAiModel,
+    aiScale, setAiScale,
+    aiToneFinish, setAiToneFinish,
+    runPhotoEnhance,
     photoFile, photoOrigUrl, photoOutUrl, photoOutBlob, photoOrigSize, photoOutSize, photoOutDims, photoProcessing,
     photoPreset, applyPhotoPreset, setPhotoPreset,
     photoDenoise, setPhotoDenoise,
