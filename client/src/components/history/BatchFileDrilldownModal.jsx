@@ -85,10 +85,11 @@ export default function BatchFileDrilldownModal({ batch, onClose }) {
       st.savedBytes += saved;
     }
     return Array.from(map.values())
-      .map((f) => ({
-        ...f,
-        savedPercent: f.origBytes > 0 ? Math.round((f.savedBytes / f.origBytes) * 100) : 0
-      }))
+      .map((f) => {
+        const rawPct = f.origBytes > 0 ? (f.savedBytes / f.origBytes) * 100 : 0;
+        const savedPercent = rawPct > 0 && rawPct < 1 ? parseFloat(rawPct.toFixed(2)) : Math.round(rawPct);
+        return { ...f, savedPercent };
+      })
       .sort((a, b) => b.savedBytes - a.savedBytes);
   }, [files, rootFolderName]);
 
@@ -253,7 +254,7 @@ export default function BatchFileDrilldownModal({ batch, onClose }) {
         )}
 
         {/* Content Table */}
-        <div className="flex-1 overflow-y-auto p-3 custom-scrollbar">
+        <div className="flex-1 overflow-auto p-3 custom-scrollbar">
           {activeTab === 'folders' ? (
             <DrilldownFolderTable
               filteredFolders={filteredFolders}

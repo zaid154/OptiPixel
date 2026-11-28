@@ -5,6 +5,7 @@ import { extractMediaDate, parseDateFromFilename } from './libraryOrganizerServi
 import { MisplacementRule, normalizePath } from '../../models/MisplacementRule.js';
 import FileCache from '../../models/FileCache.js';
 import ScanResultCache from '../../models/ScanResultCache.js';
+import { getFfprobePath } from '../video/ffmpegBinary.js';
 
 const VALID_MEDIA = new Set([
   '.jpg', '.jpeg', '.png', '.webp', '.heic', '.dng', '.tif', '.tiff',
@@ -13,7 +14,16 @@ const VALID_MEDIA = new Set([
 
 const TRANSIT_RE = /(?:camera|dcim|downloads?|temp|videos?|whatsapp|movies?|clips?|recordings?|screenshots?|chats?|google\s*drive|old\s*pics|send|sent|private|backup|abc_backup|\.optipixel_quarantine|_Duplicates_Quarantine)/i;
 
-const BROAD_CATEGORY_RE = /^(school|college|office|tuition|work|standard|chats|old\s*pics|jamia\s*&\s*okhla)$/i;
+const BROAD_CATEGORY_RE = /^(school|college|office|tuition|work|standard|chats|old\s*pics|jamia\s*&\s*okhla|pcti|spd|acs|ai|bca|mca|btech|misc|personal|general|roof|notes|assignments?)$/i;
+
+function isBroadOrOngoingFolder(folderName = '') {
+  return BROAD_CATEGORY_RE.test(folderName) || TRANSIT_RE.test(folderName) || /\bsem(?:ester)?\b/i.test(folderName);
+}
+
+function isReliableMediaDate(f) {
+  return f?.date && !isNaN(f.date.getTime()) && f.date.getTime() > 0 &&
+    (f.dateSource === 'filename' || f.dateSource === 'exif');
+}
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const MIN_EVENT_BUFFER_MS = 7 * ONE_DAY_MS; // 7 days grace period for WhatsApp forwards
@@ -62,7 +72,7 @@ function formatDate(d) {
 function getVideoCreationTime(filePath) {
   return new Promise((resolve) => {
     const args = ['-v', 'quiet', '-print_format', 'json', '-show_format', filePath];
-    const proc = spawn('ffprobe', args);
+    const proc = spawn(getFfprobePath(), args);
     let out = '';
     const timer = setTimeout(() => { try { proc.kill(); } catch {} resolve(null); }, 2500);
     proc.stdout.on('data', (d) => (out += d.toString()));
@@ -197,10 +207,14 @@ export class MisplacementDetectorService {
       if (files.length < 4) continue; // Too few files to detect outliers
 
       const folderName = path.basename(folderPath);
-      // Skip broad ongoing albums and transit folders from date outlier checks
-      if (BROAD_CATEGORY_RE.test(folderName) || TRANSIT_RE.test(folderName)) continue;
+      // Skip broad ongoing albums, academic/semester buckets, and transit folders from date outlier checks
+      if (isBroadOrOngoingFolder(folderName)) continue;
 
-      const validFiles = files.filter((f) => f.date && !isNaN(f.date.getTime()) && f.date.getTime() > 0);
+      // Prefer authentic filename/EXIF capture dates over copy/compression mtime timestamps
+      const reliableFiles = files.filter(isReliableMediaDate);
+      const validFiles = reliableFiles.length >= 4
+        ? reliableFiles
+        : files.filter((f) => f.date && !isNaN(f.date.getTime()) && f.date.getTime() > 0);
       if (validFiles.length < 4) continue;
 
       validFiles.sort((a, b) => a.date.getTime() - b.date.getTime());
@@ -234,8 +248,7 @@ export class MisplacementDetectorService {
       const totalSpanDays = (maxTs - minTs) / ONE_DAY_MS;
 
       // Register this folder in allFolderWindows ONLY if it represents a tight, specific event (span <= 25 days)
-      // Broad folders (span > 25 days, e.g. Jamia 684 days) are DISQUALIFIED from being suggested targets!
-      if (totalSpanDays <= 25) {
+      if (totalSpanDays <= 25 && reliableFiles.length >= 4) {
         allFolderWindows.set(folderPath, {
           name: folderName,
           relPath: files[0]?.relPath || folderName,
@@ -249,11 +262,19 @@ export class MisplacementDetectorService {
       // If the folder has NO legitimate clusters, skip outlier detection
       if (legitClusters.length === 0) continue;
 
-      // Flag ONLY genuine outliers: files in tiny stray clusters (< 3 files) far away from ALL legit clusters
+      // If legitimate clusters themselves span > 60 days, this is an ongoing multi-month album, not a single event
+      const legitMinTs = legitClusters[0][0].date.getTime();
+      const lastLegit = legitClusters[legitClusters.length - 1];
+      const legitMaxTs = lastLegit[lastLegit.length - 1].date.getTime();
+      if ((legitMaxTs - legitMinTs) / ONE_DAY_MS > 60) continue;
+
+      // Flag ONLY genuine outliers with authentic capture/filename dates
       for (const c of clusters) {
         if (legitClusters.includes(c)) continue; // Valid event / sub-event cluster!
 
         for (const f of c) {
+          if (!isReliableMediaDate(f)) continue; // Never flag based on filesystem copy/mtime date
+
           let minDist = Infinity;
           for (const lc of legitClusters) {
             const lMin = lc[0].date.getTime();
@@ -281,7 +302,8 @@ export class MisplacementDetectorService {
 
   /**
    * Signal 2: Filename Batch Consistency
-   * Files sharing a batch key (e.g., WA-20260424) should mostly be in the same folder.
+   * Only flags genuine 1-2 file stray overflows into another folder when an overwhelming
+   * majority of that day's burst belongs to one specific event folder.
    */
   static _detectFilenameBatchOutliers(folderMap, flags) {
     const batches = new Map();
@@ -301,7 +323,7 @@ export class MisplacementDetectorService {
     }
 
     for (const [batchKey, entries] of batches) {
-      if (entries.length < 3) continue; // Need minimum batch size
+      if (entries.length < 5) continue;
 
       // Count files per folder
       const folderCounts = new Map();
@@ -309,7 +331,7 @@ export class MisplacementDetectorService {
         folderCounts.set(e.folderPath, (folderCounts.get(e.folderPath) || 0) + 1);
       }
 
-      if (folderCounts.size < 2) continue; // All in one folder, no inconsistency
+      if (folderCounts.size < 2) continue;
 
       // Find majority folder
       let maxCount = 0, majorityFolder = '';
@@ -317,17 +339,29 @@ export class MisplacementDetectorService {
         if (count > maxCount) { maxCount = count; majorityFolder = fp; }
       }
 
+      const majorityName = path.basename(majorityFolder);
+      if (isBroadOrOngoingFolder(majorityName)) continue;
+
       const totalInBatch = entries.length;
       const majorityPct = (maxCount / totalInBatch) * 100;
-      // Strict threshold: Must be > 55% and at least 3 files to avoid 50/50 ties
-      if (majorityPct <= 55 || maxCount < 3) continue;
+      const isWhatsApp = batchKey.startsWith('WA-');
 
-      // Flag minority files
+      // WhatsApp forwards across different chats share the same download date frequently:
+      // require >= 85% dominance (>= 6 files) and only single-file isolated strays.
+      const minPct = isWhatsApp ? 85 : 75;
+      const minMajorityCount = isWhatsApp ? 6 : 4;
+      const maxMinorityGroup = isWhatsApp ? 1 : 2;
+      if (majorityPct < minPct || maxCount < minMajorityCount) continue;
+
+      const majorityRelPath = folderMap.get(majorityFolder)?.[0]?.relPath || majorityName;
+
+      // Flag minority stray files only (never split real multi-photo folders from the same day)
       for (const e of entries) {
         if (e.folderPath === majorityFolder) continue;
         const f = e.file;
-        const minorityCount = folderCounts.get(e.folderPath);
-        
+        const minorityCount = folderCounts.get(e.folderPath) || 0;
+        if (minorityCount > maxMinorityGroup) continue;
+
         if (!flags.has(f.filePath)) {
           flags.set(f.filePath, { ...f, signals: [], suggestedFolder: null, suggestedFolderName: null, suggestedRelPath: null });
         }
@@ -335,15 +369,15 @@ export class MisplacementDetectorService {
         const flagData = flags.get(f.filePath);
         flagData.signals.push({
           type: 'filename_batch',
-          confidence: Math.min(90, Math.round(majorityPct)),
-          details: `Batch "${batchKey}": ${maxCount}/${totalInBatch} files are in ${path.basename(majorityFolder)}, but this file is in ${f.folderName} (${minorityCount} files)`,
+          confidence: Math.min(92, Math.round(majorityPct)),
+          details: `Batch "${batchKey}": ${maxCount}/${totalInBatch} files are in ${majorityName}, while only ${minorityCount} ${minorityCount === 1 ? 'file is' : 'files are'} in ${f.folderName}`,
         });
 
-        // Set suggestion to majority folder
+        // Set suggestion using target majority folder's real relPath (never source f.relPath)
         if (!flagData.suggestedFolder) {
           flagData.suggestedFolder = majorityFolder;
-          flagData.suggestedFolderName = path.basename(majorityFolder);
-          flagData.suggestedRelPath = f.relPath;
+          flagData.suggestedFolderName = majorityName;
+          flagData.suggestedRelPath = majorityRelPath;
         }
       }
     }
@@ -467,9 +501,11 @@ export class MisplacementDetectorService {
     for (const [filePath, flagData] of flags) {
       if (flagData.suggestedFolder) continue; // Already has a suggestion (e.g. Screenshot or Rule)
 
-      const fileTs = flagData.date?.getTime();
-      if (!fileTs || isNaN(fileTs) || fileTs <= 0) continue;
+      // Never match screen recordings, screenshots, or unreliable filesystem copy dates into trip/event folders
+      if (!isReliableMediaDate(flagData)) continue;
+      if (/^(?:Screenshot|Record[-_]|Screenrecorder)/i.test(flagData.fileName || '')) continue;
 
+      const fileTs = flagData.date.getTime();
       let bestMatch = null;
       let bestDist = Infinity;
 
@@ -649,7 +685,7 @@ export class MisplacementDetectorService {
       eventFolders,
       folderWindows: Object.fromEntries(
         [...allFolderWindows].map(([k, v]) => [path.basename(k), {
-          range: `${formatDate(v.q1)} to ${formatDate(v.q3)}`,
+          range: `${formatDate(v.windowStart)} to ${formatDate(v.windowEnd)}`,
           fileCount: v.fileCount,
         }])
       ),

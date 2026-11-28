@@ -46,10 +46,13 @@ export class HistoryService {
     }
 
     return Array.from(folderMap.values())
-      .map((f) => ({
-        ...f,
-        savedPercent: f.origBytes > 0 ? Math.round((f.savedBytes / f.origBytes) * 100) : 0
-      }))
+      .map((f) => {
+        const rawPct = f.origBytes > 0 ? (f.savedBytes / f.origBytes) * 100 : 0;
+        return {
+          ...f,
+          savedPercent: rawPct > 0 && rawPct < 1 ? parseFloat(rawPct.toFixed(2)) : Math.round(rawPct)
+        };
+      })
       .sort((a, b) => b.savedBytes - a.savedBytes);
   }
 

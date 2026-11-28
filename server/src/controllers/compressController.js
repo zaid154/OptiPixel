@@ -67,8 +67,11 @@ export class CompressController {
 
       const {
         format = 'webp', quality = 88, maxWidth, maxHeight,
-        enhance, sharpen, hdrContrast, vibrance, autoLevels, denoise, upscale2x, isDownload
+        enhance, sharpen, hdrContrast, vibrance, autoLevels, denoise, upscale2x,
+        upscaleScale, clahe, brightness, contrast, saturation, preset, isDownload
       } = req.body;
+
+      const parsedDenoise = denoise === 'true' ? true : (denoise === 'false' ? false : (denoise || false));
 
       const result = await CompressionService.compress(imageBuffer, {
         format,
@@ -79,8 +82,14 @@ export class CompressController {
         hdrContrast: hdrContrast === 'true' || hdrContrast === true,
         vibrance: vibrance === 'true' || vibrance === true,
         autoLevels: autoLevels === 'true' || autoLevels === true,
-        denoise: denoise === 'true' || denoise === true,
+        denoise: parsedDenoise,
         upscale2x: upscale2x === 'true' || upscale2x === true,
+        upscaleScale: upscaleScale ? parseInt(upscaleScale, 10) : undefined,
+        clahe: clahe || undefined,
+        brightness: brightness !== undefined ? parseFloat(brightness) : undefined,
+        contrast: contrast !== undefined ? parseFloat(contrast) : undefined,
+        saturation: saturation !== undefined ? parseFloat(saturation) : undefined,
+        preset: preset || undefined,
         isDownload: isDownload === 'true' || isDownload === true
       });
 

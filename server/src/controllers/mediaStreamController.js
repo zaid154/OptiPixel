@@ -119,12 +119,15 @@ export class MediaStreamController {
       let buffer = null;
 
       if (isVideo) {
-        // Try extracting frame at 0.5s, fallback to 0.1s or 0.0s
+        // Try extracting frame at 0.5s, fallback to 0.1s or very first frame (0s)
         let frameBuf = await VideoKeyframeService.extractFrameBuffer(realPath, 0.5).catch(() => null);
-        if (!frameBuf) {
+        if (!frameBuf || frameBuf.length === 0) {
           frameBuf = await VideoKeyframeService.extractFrameBuffer(realPath, 0.1).catch(() => null);
         }
-        if (frameBuf) {
+        if (!frameBuf || frameBuf.length === 0) {
+          frameBuf = await VideoKeyframeService.extractFrameBuffer(realPath, 0).catch(() => null);
+        }
+        if (frameBuf && frameBuf.length > 0) {
           buffer = await sharp(frameBuf, { failOnError: false })
             .rotate()
             .resize(480, 480, { fit: 'inside', withoutEnlargement: true })

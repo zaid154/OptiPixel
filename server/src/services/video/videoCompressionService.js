@@ -5,6 +5,62 @@ import { getFfmpegPath } from './ffmpegBinary.js';
 import { getVideoMetadata, generateThumbnail, createWebCompatibleOriginal } from './videoMetadata.js';
 import { verifyIntegrity } from './videoVerifier.js';
 
+const VIDEO_DENOISE_FILTERS = {
+  light: 'hqdn3d=1.5:1.5:3:3',
+  medium: 'hqdn3d=3.0:2.2:5:4',
+  strong: 'hqdn3d=5.0:3.8:8:6'
+};
+
+const VIDEO_SHARPEN_FILTERS = {
+  light: 'unsharp=5:5:0.45:5:5:0.0',
+  medium: 'unsharp=5:5:0.85:5:5:0.0',
+  ultra: 'unsharp=7:7:1.25:5:5:0.0'
+};
+
+function buildVideoFilterChain({ resolution, enhanceVideo, denoise, sharpen, contrast, brightness, saturation, gamma }, metadata, useQsv) {
+  const filters = [];
+
+  // 1. Temporal/spatial denoise before upscaling & sharpening
+  if (enhanceVideo && denoise && VIDEO_DENOISE_FILTERS[denoise]) {
+    filters.push(VIDEO_DENOISE_FILTERS[denoise]);
+  }
+
+  // 2. Orientation-aware scaling using FFmpeg's decoded iw/ih (immune to rotation metadata)
+  const scaleFlags = enhanceVideo ? ':flags=lanczos' : '';
+
+  if (resolution === '2x') {
+    filters.push("scale=w='min(3840,iw*2)':h='min(3840,ih*2)':force_original_aspect_ratio=decrease:flags=lanczos");
+  } else if (resolution === '4k') {
+    filters.push(`scale=w='if(gt(iw,ih),3840,2160)':h='if(gt(iw,ih),2160,3840)':force_original_aspect_ratio=decrease${scaleFlags}`);
+  } else if (resolution === '1080p') {
+    filters.push(`scale=w='if(gt(iw,ih),1920,1080)':h='if(gt(iw,ih),1080,1920)':force_original_aspect_ratio=decrease${scaleFlags}`);
+  } else if (resolution === '720p') {
+    filters.push(`scale=w='if(gt(iw,ih),1280,720)':h='if(gt(iw,ih),720,1280)':force_original_aspect_ratio=decrease${scaleFlags}`);
+  } else if (resolution === '480p') {
+    filters.push(`scale=w='if(gt(iw,ih),854,480)':h='if(gt(iw,ih),480,854)':force_original_aspect_ratio=decrease${scaleFlags}`);
+  }
+
+  // 3. Tone / Color EQ adjustment (only emitted when values differ from neutral)
+  if (enhanceVideo) {
+    const c = Math.max(0.8, Math.min(1.5, parseFloat(contrast ?? 1) || 1));
+    const b = Math.max(-0.25, Math.min(0.25, parseFloat(brightness ?? 0) || 0));
+    const s = Math.max(0.5, Math.min(1.8, parseFloat(saturation ?? 1) || 1));
+    const g = Math.max(0.8, Math.min(1.5, parseFloat(gamma ?? 1) || 1));
+    if (Math.abs(c - 1) > 0.005 || Math.abs(b) > 0.005 || Math.abs(s - 1) > 0.005 || Math.abs(g - 1) > 0.005) {
+      filters.push(`eq=contrast=${c.toFixed(2)}:brightness=${b.toFixed(2)}:saturation=${s.toFixed(2)}:gamma=${g.toFixed(2)}`);
+    }
+
+    // 4. Micro-sharpen detail recovery after upscale
+    if (sharpen && VIDEO_SHARPEN_FILTERS[sharpen]) {
+      filters.push(VIDEO_SHARPEN_FILTERS[sharpen]);
+    }
+  }
+
+  filters.push('pad=ceil(iw/2)*2:ceil(ih/2)*2');
+  if (useQsv) filters.push('format=nv12');
+  return filters.join(',');
+}
+
 function buildEncodeArgs({ inputPath, outputPath, options, metadata, caps, forceSoftware = false }) {
   const {
     mode = 'crf',
@@ -15,7 +71,8 @@ function buildEncodeArgs({ inputPath, outputPath, options, metadata, caps, force
     resolution = 'original',
     fps = 'keep',
     audioBitrate = '128k',
-    mute = false
+    mute = false,
+    enhanceVideo = false
   } = options;
 
   const duration = metadata?.duration || 10;
@@ -32,19 +89,7 @@ function buildEncodeArgs({ inputPath, outputPath, options, metadata, caps, force
   }
   args.push('-i', inputPath);
 
-  let scaleFilter = '';
-  if (resolution === '1080p') {
-    scaleFilter = 'scale=w=1920:h=1080:force_original_aspect_ratio=decrease';
-  } else if (resolution === '720p') {
-    scaleFilter = 'scale=w=1280:h=720:force_original_aspect_ratio=decrease';
-  } else if (resolution === '480p') {
-    scaleFilter = 'scale=w=854:h=480:force_original_aspect_ratio=decrease';
-  }
-
-  const padFilter = 'pad=ceil(iw/2)*2:ceil(ih/2)*2';
-  const pixFmtFilter = useQsv ? 'format=nv12' : null;
-  const vfParts = [scaleFilter, padFilter, pixFmtFilter].filter(Boolean);
-  args.push('-vf', vfParts.join(','));
+  args.push('-vf', buildVideoFilterChain(options, metadata, useQsv));
 
   if (fps !== 'keep' && parseInt(fps, 10)) {
     args.push('-r', fps.toString());
@@ -60,7 +105,10 @@ function buildEncodeArgs({ inputPath, outputPath, options, metadata, caps, force
     args.push('-async_depth', '4', '-c:v', selectedCodec);
     const profileArgs = selectedCodec === 'h264_qsv' ? ['-profile:v', 'high'] : [];
 
-    if (mode === 'preset') {
+    if (mode === 'enhance' || enhanceVideo) {
+      const enhQ = Math.max(16, Math.min(24, parseInt(crf, 10) || 18));
+      args.push('-global_quality', enhQ.toString(), '-preset', 'medium', ...profileArgs);
+    } else if (mode === 'preset') {
       const gqMap = { ultra_lossless: '20', studio_sharp: '22', balanced: '24', compact: '28' };
       const pSpeed = preset === 'compact' ? 'veryfast' : 'fast';
       args.push('-global_quality', gqMap[preset] || '24', '-preset', pSpeed, ...profileArgs);
@@ -78,7 +126,10 @@ function buildEncodeArgs({ inputPath, outputPath, options, metadata, caps, force
     args.push('-threads', '0', '-c:v', selectedCodec);
     const fastPreset = (metadata?.width >= 1920 || metadata?.height >= 1920) ? 'superfast' : 'fast';
 
-    if (mode === 'preset') {
+    if (mode === 'enhance' || enhanceVideo) {
+      const enhCrf = Math.max(15, Math.min(24, parseInt(crf, 10) || 17));
+      args.push('-crf', enhCrf.toString(), '-preset', fastPreset, '-tune', 'film');
+    } else if (mode === 'preset') {
       const crfMap = { ultra_lossless: '18', studio_sharp: '20', balanced: '22', compact: '26' };
       const p = preset === 'compact' ? 'superfast' : fastPreset;
       args.push('-crf', crfMap[preset] || '22', '-preset', p, '-tune', 'film');

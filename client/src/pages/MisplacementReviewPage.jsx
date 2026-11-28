@@ -6,9 +6,13 @@ import {
   ChevronLeft, ChevronRight, Film, Image as ImageIcon, LayoutGrid, List,
   Loader2, CheckCircle2, Eye, X, ZoomIn, Copy, AlertTriangle, Sparkles,
   PanelLeftClose, PanelLeftOpen, ShieldCheck, CheckSquare, Square, Trash2,
-  Maximize2, Crop
+  Maximize2, Crop, Play
 } from 'lucide-react';
 import FolderBrowserModal from '../components/folderBatch/FolderBrowserModal';
+import DestinationFolderPicker from '../components/misplaced/DestinationFolderPicker';
+
+const isVideoMedia = (file) =>
+  file?.mediaType === 'video' || /\.(mp4|mov|avi|mkv|webm|3gp|m4v)$/i.test(file?.fileName || '');
 
 const SIGNAL_CONFIG = {
   date_outlier: { label: 'Date Outlier', badge: 'text-amber-800 bg-amber-50 border-amber-200' },
@@ -52,55 +56,79 @@ function CopyBtn({ text }) {
 }
 
 // Fullscreen Photo/Video Lightbox Modal
-function MediaLightboxModal({ file, eventFolders, onConfirm, onReject, onDelete, onClose }) {
+function MediaLightboxModal({ file, eventFolders, rootDir = '', onConfirm, onReject, onDelete, onClose }) {
   if (!file) return null;
   const [selectedDest, setSelectedDest] = useState(file.suggestedFolder || '');
+  const [fullScrollZoom, setFullScrollZoom] = useState(false);
   const isVideo = file.mediaType === 'video' || /\.(mp4|mov|avi|mkv|webm)$/i.test(file.fileName);
   const fullUrl = `/api/duplicates/stream?path=${encodeURIComponent(file.filePath)}`;
   const thumbUrl = `/api/duplicates/thumbnail?path=${encodeURIComponent(file.filePath)}&w=800&h=600`;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-150"
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-3xl max-w-5xl w-full max-h-[95vh] border border-slate-200 shadow-2xl overflow-hidden flex flex-col text-slate-800"
+        className="bg-white rounded-3xl max-w-5xl w-full h-[92vh] max-h-[900px] border border-slate-200 shadow-2xl overflow-hidden flex flex-col text-slate-800"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header */}
-        <div className="p-4 px-6 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-          <div className="flex items-center gap-3">
+        <div className="py-3 px-5 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
             <span className="font-mono text-sm font-bold text-slate-900 truncate max-w-md">{file.fileName}</span>
-            <span className="text-xs font-mono text-slate-500">{formatBytes(file.fileSize)}</span>
+            <span className="text-xs font-mono text-slate-500 shrink-0">{formatBytes(file.fileSize)}</span>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-xl hover:bg-slate-200 text-slate-400 hover:text-slate-700 transition cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {!isVideo && (
+              <button
+                type="button"
+                onClick={() => setFullScrollZoom((z) => !z)}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold transition cursor-pointer flex items-center gap-1"
+                title={fullScrollZoom ? 'Fit entire picture in view' : 'Expand to full readable height with vertical scroll'}
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>{fullScrollZoom ? 'Fit Screen' : '1:1 Scroll'}</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-xl hover:bg-slate-200 text-slate-400 hover:text-slate-700 transition cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
-        {/* Media Preview Box */}
-        <div className="p-6 bg-slate-950 flex items-center justify-center min-h-[360px] max-h-[500px] overflow-hidden">
+        {/* Media Preview Box (Scales strictly inside available flex height so full photo + bottom buttons never clip) */}
+        <div
+          className={`flex-1 min-h-0 bg-slate-950 p-3 sm:p-4 flex justify-center ${
+            fullScrollZoom && !isVideo ? 'overflow-y-auto items-start' : 'overflow-hidden items-center'
+          }`}
+        >
           {isVideo ? (
-            <video src={fullUrl} controls autoPlay className="max-h-[460px] max-w-full object-contain rounded-lg" />
+            <video src={fullUrl} controls autoPlay className="max-h-full max-w-full w-auto h-auto object-contain rounded-lg" />
           ) : (
             <img
               src={fullUrl}
               onError={(e) => { e.currentTarget.src = thumbUrl; }}
               alt={file.fileName}
-              className="max-h-[460px] max-w-full object-contain rounded-lg shadow-md"
+              onClick={() => setFullScrollZoom((z) => !z)}
+              title={fullScrollZoom ? 'Click to fit full image inside window' : 'Click to read tall screenshot / zoom vertically'}
+              className={
+                fullScrollZoom
+                  ? 'max-w-full w-auto h-auto rounded-lg shadow-md cursor-zoom-out'
+                  : 'max-h-full max-w-full w-auto h-auto object-contain rounded-lg shadow-md cursor-zoom-in'
+              }
             />
           )}
         </div>
 
         {/* Details & Actions Footer */}
-        <div className="p-5 px-6 bg-white border-t border-slate-200 flex flex-col gap-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-mono">
+        <div className="p-3.5 sm:px-6 bg-white border-t border-slate-200 flex flex-col gap-3 shrink-0 max-h-[42vh] overflow-y-auto">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs font-mono">
             {/* Current Location */}
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+            <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
               <span className="text-[10.5px] uppercase font-bold text-slate-400 block">Current Location</span>
               <div className="break-all select-all font-bold text-slate-800">{file.filePath}</div>
               <div className="text-slate-500 font-sans mt-1">
@@ -109,7 +137,7 @@ function MediaLightboxModal({ file, eventFolders, onConfirm, onReject, onDelete,
             </div>
 
             {/* Why Flagged (Signals) */}
-            <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5">
+            <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1">
               <span className="text-[10.5px] uppercase font-bold text-amber-800 flex items-center gap-1">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
                 <span>Detection Reason:</span>
@@ -129,17 +157,15 @@ function MediaLightboxModal({ file, eventFolders, onConfirm, onReject, onDelete,
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
             <div className="flex items-center gap-2 flex-1 max-w-md">
               <span className="text-xs font-medium text-slate-600 shrink-0">Move to:</span>
-              <select
-                value={selectedDest}
-                onChange={(e) => setSelectedDest(e.target.value)}
-                className="flex-1 font-mono text-xs px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-slate-800 font-semibold focus:outline-none focus:border-emerald-500 cursor-pointer shadow-2xs"
-              >
-                {eventFolders?.map((ef) => (
-                  <option key={ef.path} value={ef.path}>
-                    {ef.name} — ({ef.relPath}) {ef.path === file.suggestedFolder ? '★ (AI Suggested)' : ''}
-                  </option>
-                ))}
-              </select>
+              <div className="flex-1 min-w-0">
+                <DestinationFolderPicker
+                  file={file}
+                  eventFolders={eventFolders}
+                  value={selectedDest}
+                  rootDir={rootDir}
+                  onChange={setSelectedDest}
+                />
+              </div>
             </div>
 
             <div className="flex items-center gap-2">
@@ -224,6 +250,7 @@ export default function MisplacementReviewPage({ showToast }) {
   const [isBatchProcessing, setIsBatchProcessing] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [selectedDestMap, setSelectedDestMap] = useState({});
+  const [hoveredVideoPath, setHoveredVideoPath] = useState(null);
 
   const [rootPath, setRootPath] = useState(() => {
     try {
@@ -1008,9 +1035,11 @@ export default function MisplacementReviewPage({ showToast }) {
                     selectedFiles.has(file.filePath) ? 'border-amber-400 ring-2 ring-amber-400/20' : 'border-slate-200'
                   }`}
                 >
-                  {/* Card Thumbnail Box (Full uncropped with ambient backdrop) */}
+                  {/* Card Thumbnail Box (Full uncropped with ambient backdrop + hover video preview) */}
                   <div
                     onClick={() => setInspectFile(file)}
+                    onMouseEnter={() => { if (isVideoMedia(file)) setHoveredVideoPath(file.filePath); }}
+                    onMouseLeave={() => { if (hoveredVideoPath === file.filePath) setHoveredVideoPath(null); }}
                     className="relative w-full h-40 sm:h-44 bg-slate-950 border-b border-slate-200 overflow-hidden flex items-center justify-center cursor-pointer group select-none"
                   >
                     {/* Ambient blurred backdrop so portrait photos fill gracefully with zero harsh black bars */}
@@ -1021,17 +1050,42 @@ export default function MisplacementReviewPage({ showToast }) {
                       className="absolute inset-0 w-full h-full object-cover blur-xl opacity-35 scale-125 pointer-events-none"
                     />
 
-                    {/* 100% Full Uncropped Image */}
-                    <img
-                      src={`/api/duplicates/thumbnail?path=${encodeURIComponent(file.filePath)}`}
-                      alt={file.fileName}
-                      className={`relative z-1 transition duration-200 drop-shadow-md group-hover:scale-105 ${
-                        imageFit === 'contain'
-                          ? 'max-h-full max-w-full object-contain'
-                          : 'w-full h-full object-cover'
-                      }`}
-                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                    />
+                    {/* Live Muted Video on Hover, otherwise Real Extracted Thumbnail */}
+                    {isVideoMedia(file) && hoveredVideoPath === file.filePath ? (
+                      <video
+                        src={`/api/duplicates/stream?path=${encodeURIComponent(file.filePath)}`}
+                        poster={`/api/duplicates/thumbnail?path=${encodeURIComponent(file.filePath)}`}
+                        autoPlay
+                        muted
+                        loop
+                        playsInline
+                        className={`relative z-1 ${
+                          imageFit === 'contain'
+                            ? 'max-h-full max-w-full object-contain'
+                            : 'w-full h-full object-cover'
+                        }`}
+                      />
+                    ) : (
+                      <img
+                        src={`/api/duplicates/thumbnail?path=${encodeURIComponent(file.filePath)}`}
+                        alt={file.fileName}
+                        className={`relative z-1 transition duration-200 drop-shadow-md group-hover:scale-105 ${
+                          imageFit === 'contain'
+                            ? 'max-h-full max-w-full object-contain'
+                            : 'w-full h-full object-cover'
+                        }`}
+                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                      />
+                    )}
+
+                    {/* Video Play Indicator at Rest */}
+                    {isVideoMedia(file) && hoveredVideoPath !== file.filePath && (
+                      <div className="absolute inset-0 z-2 flex items-center justify-center pointer-events-none">
+                        <div className="w-10 h-10 rounded-full bg-black/60 border border-white/25 backdrop-blur-xs flex items-center justify-center text-white shadow-lg">
+                          <Play className="w-4 h-4 fill-white ml-0.5" />
+                        </div>
+                      </div>
+                    )}
 
                     {/* Multi-select Checkbox on Top-Left */}
                     <div
@@ -1064,16 +1118,23 @@ export default function MisplacementReviewPage({ showToast }) {
                         </span>
                       ) : (
                         <span className="px-1.5 py-0.5 rounded bg-black/70 text-white font-mono text-[8.5px] font-bold">
-                          {file.mediaType === 'video' ? 'VIDEO' : 'IMAGE'}
+                          {isVideoMedia(file) ? 'VIDEO' : 'IMAGE'}
                         </span>
                       )}
                     </div>
 
-                    {/* Hover Zoom Overlay */}
-                    <div className="absolute inset-0 bg-slate-950/20 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white gap-1 text-[11px] font-semibold backdrop-blur-2xs pointer-events-none z-2">
-                      <ZoomIn className="w-3.5 h-3.5" />
-                      <span>Fullscreen</span>
-                    </div>
+                    {/* Hover Overlay (crisp playback for video, zoom label for photo) */}
+                    {isVideoMedia(file) ? (
+                      <div className="absolute bottom-2 right-2 z-10 px-2 py-0.5 rounded-md bg-black/70 text-white text-[10px] font-semibold opacity-0 group-hover:opacity-100 transition flex items-center gap-1 pointer-events-none">
+                        <ZoomIn className="w-3 h-3" />
+                        <span>Click Fullscreen</span>
+                      </div>
+                    ) : (
+                      <div className="absolute inset-0 bg-slate-950/20 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white gap-1 text-[11px] font-semibold backdrop-blur-2xs pointer-events-none z-2">
+                        <ZoomIn className="w-3.5 h-3.5" />
+                        <span>Fullscreen</span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Card Body (Compact & High-Density) */}
@@ -1089,7 +1150,7 @@ export default function MisplacementReviewPage({ showToast }) {
                         </span>
                       </div>
 
-                      {/* Current Location & Full Path (100% visible without truncation) */}
+                      {/* Current Location (Single clean path + Copy Full Path button) */}
                       <div className="mt-1.5 p-2 rounded-xl bg-amber-50/70 border border-amber-200/90 text-slate-800 font-mono">
                         <div className="flex items-center justify-between gap-1 text-[10px] text-amber-900 font-bold uppercase tracking-wider mb-1">
                           <span className="flex items-center gap-1">
@@ -1098,13 +1159,13 @@ export default function MisplacementReviewPage({ showToast }) {
                           </span>
                           <span className="text-slate-500 font-semibold text-[10px] normal-case">{safeFormatDate(file.fileDate)}</span>
                         </div>
-                        {/* Full Breadcrumb - Wrap without truncation */}
-                        <div className="text-xs font-bold text-slate-900 break-words leading-tight">
-                          {file.currentRelPath || file.currentFolderName}
-                        </div>
-                        {/* Full File Path with Copy Button */}
-                        <div className="mt-1 pt-1 border-t border-amber-200/60 flex items-start justify-between gap-1 text-[10px] text-slate-600">
-                          <span className="break-all select-all flex-1 leading-snug">{file.filePath}</span>
+                        <div className="flex items-start justify-between gap-1.5">
+                          <div
+                            className="text-xs font-bold text-slate-900 break-words leading-tight flex-1"
+                            title={file.filePath}
+                          >
+                            {file.currentRelPath || file.currentFolderName || file.filePath}
+                          </div>
                           <CopyBtn text={file.filePath} />
                         </div>
                       </div>
@@ -1156,49 +1217,18 @@ export default function MisplacementReviewPage({ showToast }) {
                       </div>
 
                       {/* Interactive Target Folder Selector */}
-                      <div className="relative">
-                        <select
-                          value={getFileTargetFolder(file)}
-                          onChange={(e) => {
-                            setSelectedDestMap((prev) => ({
-                              ...prev,
-                              [file.filePath]: e.target.value,
-                            }));
-                          }}
-                          className="w-full text-xs font-semibold px-2 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50/70 hover:bg-emerald-50 text-emerald-950 focus:bg-white focus:outline-none focus:border-emerald-600 cursor-pointer shadow-2xs font-mono truncate"
-                        >
-                          {!file.suggestedFolder && (
-                            <option value="">-- Choose destination folder --</option>
-                          )}
-                          {file.suggestedFolder && (
-                            <option value={file.suggestedFolder}>
-                              ★ {file.suggestedFolderName} ({file.suggestedRelPath}) — [AI Suggested]
-                            </option>
-                          )}
-                          {file.dateMatchedFolder && file.dateMatchedFolder.toLowerCase() !== file.suggestedFolder?.toLowerCase() && (
-                            <option value={file.dateMatchedFolder}>
-                              📅 Date Match: {file.dateMatchedFolderName} ({file.dateMatchedRelPath})
-                            </option>
-                          )}
-                          {file.suggestedFolder?.toLowerCase() !== `${data?.rootDir || 'C:\\Users\\user\\Desktop\\Memories'}\\Screenshots`.toLowerCase() && (
-                            <option value={`${data?.rootDir || 'C:\\Users\\user\\Desktop\\Memories'}\\Screenshots`}>
-                              📁 Screenshots (Dedicated Archive)
-                            </option>
-                          )}
-                          {eventFolders?.map((ef) => {
-                            if (
-                              ef.path.toLowerCase() === file.suggestedFolder?.toLowerCase() ||
-                              ef.path.toLowerCase() === file.dateMatchedFolder?.toLowerCase() ||
-                              ef.path.toLowerCase() === `${data?.rootDir || 'C:\\Users\\user\\Desktop\\Memories'}\\Screenshots`.toLowerCase()
-                            ) return null;
-                            return (
-                              <option key={ef.path} value={ef.path}>
-                                {ef.name} — ({ef.relPath})
-                              </option>
-                            );
-                          })}
-                        </select>
-                      </div>
+                      <DestinationFolderPicker
+                        file={file}
+                        eventFolders={eventFolders}
+                        value={getFileTargetFolder(file)}
+                        rootDir={data?.rootDir || ''}
+                        onChange={(val) => {
+                          setSelectedDestMap((prev) => ({
+                            ...prev,
+                            [file.filePath]: val,
+                          }));
+                        }}
+                      />
 
                       {/* 3 Compact Action Buttons */}
                       <div className="grid grid-cols-3 gap-1 pt-0.5">
@@ -1323,47 +1353,22 @@ export default function MisplacementReviewPage({ showToast }) {
                             return (
                               <div className="flex flex-col gap-1 max-w-xs">
                                 <div className="flex items-center gap-1.5">
-                                  <select
-                                    value={targetPath}
-                                    onChange={(e) => {
-                                      setSelectedDestMap((prev) => ({
-                                        ...prev,
-                                        [file.filePath]: e.target.value,
-                                      }));
-                                    }}
-                                    className="font-bold text-emerald-950 bg-emerald-50 hover:bg-white px-2 py-0.5 rounded border border-emerald-300 text-xs truncate max-w-[200px] cursor-pointer"
-                                  >
-                                    {!file.suggestedFolder && (
-                                      <option value="">-- Choose folder --</option>
-                                    )}
-                                    {file.suggestedFolder && (
-                                      <option value={file.suggestedFolder}>
-                                        ★ {file.suggestedFolderName}
-                                      </option>
-                                    )}
-                                    {file.dateMatchedFolder && file.dateMatchedFolder.toLowerCase() !== file.suggestedFolder?.toLowerCase() && (
-                                      <option value={file.dateMatchedFolder}>
-                                        📅 {file.dateMatchedFolderName}
-                                      </option>
-                                    )}
-                                    {file.suggestedFolder?.toLowerCase() !== `${data?.rootDir || 'C:\\Users\\user\\Desktop\\Memories'}\\Screenshots`.toLowerCase() && (
-                                      <option value={`${data?.rootDir || 'C:\\Users\\user\\Desktop\\Memories'}\\Screenshots`}>
-                                        📁 Screenshots
-                                      </option>
-                                    )}
-                                    {eventFolders?.map((ef) => {
-                                      if (
-                                        ef.path.toLowerCase() === file.suggestedFolder?.toLowerCase() ||
-                                        ef.path.toLowerCase() === file.dateMatchedFolder?.toLowerCase() ||
-                                        ef.path.toLowerCase() === `${data?.rootDir || 'C:\\Users\\user\\Desktop\\Memories'}\\Screenshots`.toLowerCase()
-                                      ) return null;
-                                      return (
-                                        <option key={ef.path} value={ef.path}>
-                                          📁 {ef.name}
-                                        </option>
-                                      );
-                                    })}
-                                  </select>
+                                  <div className="w-[210px] min-w-0">
+                                    <DestinationFolderPicker
+                                      file={file}
+                                      eventFolders={eventFolders}
+                                      value={targetPath}
+                                      rootDir={data?.rootDir || ''}
+                                      compact
+                                      placeholder="-- Choose folder --"
+                                      onChange={(val) => {
+                                        setSelectedDestMap((prev) => ({
+                                          ...prev,
+                                          [file.filePath]: val,
+                                        }));
+                                      }}
+                                    />
+                                  </div>
                                   {(file.isScreenshot || /^screenshot/i.test(file.fileName)) && (
                                     <span className="px-1.5 py-0.2 rounded bg-purple-100 text-purple-800 text-[9.5px] font-bold shrink-0">
                                       📱 Screenshot
@@ -1523,6 +1528,7 @@ export default function MisplacementReviewPage({ showToast }) {
         <MediaLightboxModal
           file={inspectFile}
           eventFolders={eventFolders}
+          rootDir={data?.rootDir || ''}
           onConfirm={handleMoveFile}
           onReject={handleKeepHere}
           onDelete={promptDeleteSingle}

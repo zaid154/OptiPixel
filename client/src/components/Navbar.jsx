@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { FolderArchive, Film, History, SlidersHorizontal, Image as ImageIcon, FolderTree, CopyCheck, HardDrive, ShieldAlert } from 'lucide-react';
+import { FolderArchive, Film, History, SlidersHorizontal, Image as ImageIcon, FolderTree, CopyCheck, HardDrive, ShieldAlert, Sparkles } from 'lucide-react';
 
 export default function Navbar({
   historyCount = 0,
@@ -47,6 +47,15 @@ export default function Navbar({
             >
               <Film className="w-3.5 h-3.5 shrink-0" />
               <span>Compress Video</span>
+            </NavLink>
+
+            <NavLink
+              to="/enhance"
+              className={getNavClass}
+              title="Built-in Quality Enhancer Studio (Sharp & FFmpeg Lanczos Upscale, Denoise & Clarity)"
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>Enhance Quality</span>
             </NavLink>
 
             <NavLink

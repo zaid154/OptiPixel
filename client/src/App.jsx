@@ -13,6 +13,7 @@ import FolderBatchPage from './pages/FolderBatchPage';
 import DuplicateFinderPage from './pages/DuplicateFinderPage';
 import ConsolidationAuditPage from './pages/ConsolidationAuditPage';
 import MisplacementReviewPage from './pages/MisplacementReviewPage';
+import QualityEnhancerPage from './pages/QualityEnhancerPage';
 import { useImageStudio } from './hooks/useImageStudio';
 import { useVideoOptimizer } from './hooks/useVideoOptimizer';
 import { getAllHistory, deleteHistoryItem, clearAllHistory, getActiveSessionId } from './utils/historyDB';
@@ -74,6 +75,7 @@ export default function App() {
     }
 
     const handlePaste = (e) => {
+      if (window.location.pathname.startsWith('/enhance')) return;
       if (e.clipboardData?.files?.length > 0) {
         const file = e.clipboardData.files[0];
         if (file.type.startsWith('image/')) {
@@ -107,6 +109,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Navigate to="/image" replace />} />
             <Route path="/image" element={<ImageStudioPage imageStudio={imageStudio} />} />
+            <Route path="/enhance" element={<QualityEnhancerPage showToast={showToast} />} />
             <Route path="/batch" element={<BatchArchivePage showToast={showToast} />} />
             <Route path="/video" element={<VideoOptimizerPage videoOptimizer={videoOptimizer} showToast={showToast} />} />
             <Route path="/folder-batch" element={<FolderBatchPage />} />

@@ -2,12 +2,39 @@ import { spawn } from 'child_process';
 import sharp from 'sharp';
 import { bufferHammingDistance } from './fastHammingService.js';
 import FileCache from '../../models/FileCache.js';
+import { getFfmpegPath, getFfprobePath } from '../video/ffmpegBinary.js';
+
+const MAX_CONCURRENT_EXTRACTS = 3;
+let activeExtracts = 0;
+const extractWaitQueue = [];
+
+function runWithExtractSlot(fn) {
+  return new Promise((resolve) => {
+    const start = () => {
+      activeExtracts++;
+      Promise.resolve()
+        .then(fn)
+        .then(resolve, () => resolve(null))
+        .finally(() => {
+          activeExtracts--;
+          const next = extractWaitQueue.shift();
+          if (next) next();
+        });
+    };
+
+    if (activeExtracts < MAX_CONCURRENT_EXTRACTS) {
+      start();
+    } else {
+      extractWaitQueue.push(start);
+    }
+  });
+}
 
 export class VideoKeyframeService {
   static getVideoInfo(filePath) {
     return new Promise((resolve) => {
       const args = ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', filePath];
-      const probe = spawn('ffprobe', args);
+      const probe = spawn(getFfprobePath(), args);
       let out = '';
       probe.stdout.on('data', (d) => (out += d.toString()));
       probe.on('close', (code) => {
@@ -25,34 +52,48 @@ export class VideoKeyframeService {
     });
   }
 
-  static extractFrameBuffer(filePath, timestamp) {
-    return new Promise((resolve) => {
-      const args = [
-        '-ss', String(Math.max(0.1, timestamp)),
-        '-noaccurate_seek',
-        '-i', filePath,
-        '-vframes', '1',
-        '-f', 'image2pipe',
-        '-vcodec', 'mjpeg',
-        '-'
-      ];
-      const ffmpeg = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'ignore'] });
-      const chunks = [];
-      const timer = setTimeout(() => {
-        try { ffmpeg.kill(); } catch {}
-        resolve(null);
-      }, 3000);
+  static extractFrameBuffer(filePath, timestamp = 0.5) {
+    return runWithExtractSlot(
+      () =>
+        new Promise((resolve) => {
+          const ts = Number(timestamp);
+          const seekArgs = Number.isFinite(ts) && ts > 0 ? ['-ss', String(ts), '-noaccurate_seek'] : [];
+          // Use PNG pipe + bounded scale so FFmpeg 9.x never rejects limited-range YUV with mjpeg
+          const args = [
+            ...seekArgs,
+            '-i', filePath,
+            '-frames:v', '1',
+            '-vf', "scale='min(640,iw)':-2",
+            '-f', 'image2pipe',
+            '-vcodec', 'png',
+            '-'
+          ];
+          const ffmpeg = spawn(getFfmpegPath(), args, { stdio: ['ignore', 'pipe', 'ignore'] });
+          const chunks = [];
+          let settled = false;
+          const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            try { ffmpeg.kill(); } catch {}
+            resolve(null);
+          }, 6500);
 
-      ffmpeg.stdout.on('data', (d) => chunks.push(d));
-      ffmpeg.on('close', () => {
-        clearTimeout(timer);
-        resolve(Buffer.concat(chunks));
-      });
-      ffmpeg.on('error', () => {
-        clearTimeout(timer);
-        resolve(null);
-      });
-    });
+          ffmpeg.stdout.on('data', (d) => chunks.push(d));
+          ffmpeg.on('close', (code) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            const buf = Buffer.concat(chunks);
+            resolve(code === 0 && buf.length > 100 ? buf : null);
+          });
+          ffmpeg.on('error', () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(null);
+          });
+        })
+    );
   }
 
   static async extractSingleFrameHash(filePath, timestamp) {

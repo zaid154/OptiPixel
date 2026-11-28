@@ -101,7 +101,9 @@ function summarizeStderr(stderr) {
 
 function isCorruptInputStream(stderr) {
   const text = String(stderr || '');
-  if (/moov atom not found/i.test(text)) return true;
+  if (/(moov atom not found|Error opening input files?:\s*(Invalid data found|Invalid argument|End of file))/i.test(text)) {
+    return true;
+  }
   const corruptMatches = text.match(/(Invalid NAL unit size|Error splitting the input into NAL units|Error submitting packet to decoder: Invalid data found)/gi);
   return Boolean(corruptMatches && corruptMatches.length >= 3);
 }
@@ -206,6 +208,7 @@ export async function processVideo(srcPath, destPath, settings, probeData = null
         '-hwaccel', 'qsv',
         '-hwaccel_output_format', 'qsv',
         '-i', srcPath,
+        '-map', '0:v:0', '-map', '0:a?', '-sn', '-dn',
         '-c:v', qsvEncoder,
         '-global_quality', String(crf),
         '-preset', qsvPreset,
@@ -223,6 +226,7 @@ export async function processVideo(srcPath, destPath, settings, probeData = null
         '-y',
         ...caps.deviceInitArgs,
         '-i', srcPath,
+        '-map', '0:v:0', '-map', '0:a?', '-sn', '-dn',
         '-vf', evenScaleFilter,
         '-c:v', qsvEncoder,
         '-global_quality', String(crf),
@@ -243,6 +247,7 @@ export async function processVideo(srcPath, destPath, settings, probeData = null
         '-y',
         ...caps.deviceInitArgs,
         '-i', srcPath,
+        '-map', '0:v:0', '-map', '0:a?', '-sn', '-dn',
         '-vf', evenScaleFilter,
         '-c:v', qsvEncoder,
         '-global_quality', String(crf),
@@ -261,6 +266,7 @@ export async function processVideo(srcPath, destPath, settings, probeData = null
     label: `CPU Software (${softEncoder})`,
     args: [
       '-y', '-i', srcPath,
+      '-map', '0:v:0', '-map', '0:a?', '-sn', '-dn',
       '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv420p',
       '-c:v', softEncoder,
       '-crf', String(crf),
@@ -298,6 +304,10 @@ export async function processVideo(srcPath, destPath, settings, probeData = null
 
       await fs.promises.unlink(destPath).catch(() => {});
       await fs.promises.rename(tempOut, destPath);
+      const origMB = (origStat.size / (1024 * 1024)).toFixed(1);
+      const outMB = (outStat.size / (1024 * 1024)).toFixed(1);
+      const savedPct = origStat.size > 0 ? Math.round(((origStat.size - outStat.size) / origStat.size) * 100) : 0;
+      console.log(`[FolderVideoProcessor] Compressed "${fileName}" via ${tier.label}: ${origMB}MB -> ${outMB}MB (-${savedPct}%)`);
       return {
         size: outStat.size,
         action: 'compressed',

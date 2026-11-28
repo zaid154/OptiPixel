@@ -64,10 +64,10 @@ export default function DrilldownFilesTable({ paginatedFiles, formatBytes, sourc
                   </div>
                 )}
               </td>
-              <td className="py-2 px-3 text-right text-zinc-400">{formatBytes(orig)}</td>
-              <td className="py-2 px-3 text-right text-zinc-200 font-semibold">{formatBytes(comp)}</td>
-              <td className="py-2 px-3 text-right text-emerald-400 font-bold">{formatBytes(saved)}</td>
-              <td className="py-2 px-3 text-right text-emerald-400 font-bold">{pct ? `-${pct}%` : '0%'}</td>
+              <td className="py-2 px-3 text-right text-zinc-400 whitespace-nowrap">{formatBytes(orig)}</td>
+              <td className="py-2 px-3 text-right text-zinc-200 font-semibold whitespace-nowrap">{formatBytes(comp)}</td>
+              <td className="py-2 px-3 text-right text-emerald-400 font-bold whitespace-nowrap">{formatBytes(saved)}</td>
+              <td className="py-2 px-3 text-right text-emerald-400 font-bold whitespace-nowrap">{pct ? `-${pct}%` : '0%'}</td>
             </tr>
           );
         })}
